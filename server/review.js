@@ -136,7 +136,8 @@ export function checkFindings(structured, cards) {
 }
 
 /**
- * bin: the claude command (DOCKET_GDD_CLAUDE, for tests). timeoutMs: how long one run may take.
+ * bin: the claude command (DOCKET_GDD_CLAUDE, for tests; a .js file runs with node, which also works on
+ * Windows). timeoutMs: how long one run may take.
  * review(cards, lang) resolves to { status, body }. One run at a time.
  */
 export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
@@ -154,15 +155,21 @@ export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        fs.rmSync(cwd, { recursive: true, force: true });
         resolve(r);
       };
-      const child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      // Only once the process is gone: Windows cannot remove a folder a running process works in.
+      const removeCwd = () => fs.rmSync(cwd, { recursive: true, force: true });
+      const [cmd, cmdArgs] = bin.endsWith('.js') ? [process.execPath, [bin, ...args]] : [bin, args];
+      const child = spawn(cmd, cmdArgs, { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       const timer = setTimeout(() => { child.kill(); finish({ error: 'timeout' }); }, timeoutMs);
       child.stdout.on('data', (c) => { out += c; });
       child.stderr.resume();
-      child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'cli_missing' : 'review_failed' }));
+      child.on('error', (e) => {
+        if (child.pid === undefined) removeCwd();
+        finish({ error: e.code === 'ENOENT' ? 'cli_missing' : 'review_failed' });
+      });
       child.on('close', (code) => {
+        removeCwd();
         let parsed = null;
         try { parsed = JSON.parse(out); } catch { /* not json */ }
         if (code !== 0 || !parsed || parsed.is_error || !parsed.structured_output) {

@@ -43,7 +43,7 @@ test('a project is created, listed, saved, renamed and deleted', async () => {
   assert.deepEqual(got.data, data);
 
   const file = path.join(s.dataDir, 'projects', `${project.id}.json`);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal((await s.call('/api/projects')).data.projects[0].title, 'Post cat');
 
   assert.equal((await s.call(`/api/projects/${project.id}`, { method: 'DELETE' })).status, 200);
