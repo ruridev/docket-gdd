@@ -44,9 +44,18 @@ function send(res, status, body) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 1e6) { reject(new Error('too large')); req.destroy(); } });
-    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
+    // Raw pieces, decoded once at the end: a letter can be split between two pieces.
+    const pieces = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 1e6) { reject(new Error('too large')); req.destroy(); return; }
+      pieces.push(c);
+    });
+    req.on('end', () => {
+      const data = Buffer.concat(pieces).toString('utf8');
+      try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); }
+    });
     req.on('error', reject);
   });
 }

@@ -233,6 +233,8 @@
   /** An AI value checked against its field, or undefined when it does not fit. Picks stay text here. */
   function coerce(f, v) {
     const ids = (f.options || []).map(([id]) => id);
+    // More items than the field holds are refused, not cut, so a fix never drops the last ones.
+    if (['list', 'rows'].includes(f.type) && Array.isArray(v) && v.length > (f.max || 20)) return undefined;
     switch (f.type) {
       case 'text': return line(v);
       case 'list': return Array.isArray(v) ? lines(v.slice(0, f.max || 20).map(line)) : undefined;

@@ -35,3 +35,20 @@ test('signed in, the page is the app and static files stay inside web/', async (
   assert.equal((await s.call('/api/auth')).data.user, 'alice');
   assert.equal((await s.call('/api/unknown')).status, 404);
 });
+
+test('a letter split between two pieces of a request body is saved whole', async () => {
+  const { project } = (await s.call('/api/projects', { method: 'POST', body: { title: 'Split' } })).data;
+  const body = Buffer.from(JSON.stringify({ data: { values: { pitch: { text: 'Café cats' } }, memos: {} }, base: project.updatedAt }));
+  const k = body.indexOf(0xc3) + 1; // inside the two bytes of the accented letter
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request(`${s.base}/api/projects/${project.id}`, {
+      method: 'PUT',
+      headers: { 'X-Docket-Gdd': s.token, Cookie: s.cookie, 'Content-Type': 'application/json', 'Content-Length': body.length },
+    }, (r) => { r.resume(); resolve(r.statusCode); });
+    req.on('error', reject);
+    req.write(body.subarray(0, k));
+    setTimeout(() => req.end(body.subarray(k)), 100);
+  });
+  assert.equal(status, 200);
+  assert.equal((await s.call(`/api/projects/${project.id}`)).data.project.data.values.pitch.text, 'Café cats');
+});

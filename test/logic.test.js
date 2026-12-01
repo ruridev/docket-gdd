@@ -413,3 +413,20 @@ test('turning a frame scales its boxes to the new shape instead of piling them a
   assert.ok(turned[1].x > turned[2].x); // the close button stays right of the tools
   assert.deepEqual(turned.map((b) => b.label), ['Panel', 'Close', 'Tools']);
 });
+
+test('AI rows or list items past a field\'s limit are refused, not cut', () => {
+  const { applyEdits } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [
+    { id: 'screens', title: 'Screens', fields: [{ id: 'rows', type: 'rows', max: 2, columns: [['name', 'Name']] }] },
+    { id: 'refs', title: 'Refs', fields: [{ id: 'list', type: 'list', max: 2 }] },
+  ] }];
+  const values = { screens: { rows: [{ name: 'Title' }, { name: 'Room' }] }, refs: { list: ['A'] } };
+  const r = applyEdits(steps, values, [
+    { card: 'screens', field: 'rows', value: JSON.stringify([{ name: 'Title' }, { name: 'Room' }, { name: 'Printer' }]) },
+    { card: 'refs', field: 'list', value: JSON.stringify(['A', 'B', 'C']) },
+  ]);
+  assert.equal(r.rejected, 2);
+  assert.deepEqual(r.values, values);
+  const ok = applyEdits(steps, values, [{ card: 'screens', field: 'rows', value: JSON.stringify([{ name: 'Title' }, { name: 'Shop' }]) }]);
+  assert.deepEqual(ok.values.screens.rows, [{ name: 'Title' }, { name: 'Shop' }]);
+});
