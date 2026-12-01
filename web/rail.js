@@ -2,6 +2,7 @@
 // app.js falls back to it. Field types:
 //   text: one line          list: one line per item (min..max)     one: pick one option
 //   multi: pick any options  rows: repeated rows of short columns   yesno: yes or no
+// A text field or a rows column with `long` is still one line, but its box wraps and grows.
 // A field may have a hint: one line shown under its label. A rows column may have { ref }: it
 // picks an item of another card's field instead of taking text (see logic.js). A card may list
 // `context`: earlier cards whose answers are shown above it, as material to write from.
@@ -88,10 +89,10 @@ window.RAIL = {
           help: { ko: '게임을 계속 돌아가게 하는 반복이에요. 네 칸이 한 바퀴로 이어지면 좋아요. 1단계의 핵심 재미가 "하는 것"이나 "다시 하는 이유"에 들어가 있는지 살펴보세요.' },
           example: { ko: '하는 것: 골목을 누비며 편지를 배달한다 · 얻는 것: 배달 수입과 새 지도 조각 · 달라지는 것: 더 빠른 이동 수단, 더 넓은 구역 · 다시 하는 이유: 새 구역에 더 먼 배달이 기다린다' },
           fields: [
-            { id: 'act', type: 'text', required: true, label: { ko: '하는 것' }, placeholder: { ko: '플레이어가 직접 하는 행동' } },
-            { id: 'gain', type: 'text', required: true, label: { ko: '얻는 것' }, placeholder: { ko: '행동의 결과로 받는 보상' } },
-            { id: 'change', type: 'text', required: true, label: { ko: '달라지는 것' }, placeholder: { ko: '보상으로 무엇이 강해지거나 넓어지나요?' } },
-            { id: 'again', type: 'text', required: true, label: { ko: '다시 하는 이유' }, placeholder: { ko: '왜 한 번 더 하고 싶어지나요?' } },
+            { id: 'act', type: 'text', long: true, required: true, label: { ko: '하는 것' }, placeholder: { ko: '플레이어가 직접 하는 행동' } },
+            { id: 'gain', type: 'text', long: true, required: true, label: { ko: '얻는 것' }, placeholder: { ko: '행동의 결과로 받는 보상' } },
+            { id: 'change', type: 'text', long: true, required: true, label: { ko: '달라지는 것' }, placeholder: { ko: '보상으로 무엇이 강해지거나 넓어지나요?' } },
+            { id: 'again', type: 'text', long: true, required: true, label: { ko: '다시 하는 이유' }, placeholder: { ko: '왜 한 번 더 하고 싶어지나요?' } },
           ],
         },
         {
@@ -101,8 +102,8 @@ window.RAIL = {
           help: { ko: '목표가 분명하면 플레이어가 지금 무엇을 해야 할지 알아요. 끝이 없는 게임이라면 계속 하게 만드는 목표를 적어 보세요. 실패가 없는 게임도 있어서 실패는 비워 둬도 돼요.' },
           example: { ko: '목표: 도시의 모든 구역에 우편길을 다시 잇는다 · 실패하면: 시간 안에 배달하지 못한 의뢰만 다시 한다 · 전체 시간: 10–40시간' },
           fields: [
-            { id: 'goal', type: 'text', required: true, label: { ko: '플레이어의 목표' }, placeholder: { ko: '무엇을 이루려고 플레이하나요?' } },
-            { id: 'fail', type: 'text', label: { ko: '실패하면 (선택)' }, placeholder: { ko: '실패하면 무엇을 잃거나 다시 하나요?' } },
+            { id: 'goal', type: 'text', long: true, required: true, label: { ko: '플레이어의 목표' }, placeholder: { ko: '무엇을 이루려고 플레이하나요?' } },
+            { id: 'fail', type: 'text', long: true, label: { ko: '실패하면 (선택)' }, placeholder: { ko: '실패하면 무엇을 잃거나 다시 하나요?' } },
             {
               id: 'length', type: 'one', required: true, label: { ko: '엔딩까지 걸리는 전체 시간' },
               hint: { ko: '처음 시작해서 엔딩을 볼 때까지 대략 몇 시간인가요?' },
@@ -125,7 +126,7 @@ window.RAIL = {
           fields: [
             {
               id: 'rows', type: 'rows', required: true, min: 1, max: 12,
-              columns: [['name', { ko: '시스템' }], ['rule', { ko: '하는 일' }], ['fun', { ko: '돕는 재미' }, { ref: { card: 'fun', field: 'rows', col: 'act' } }]],
+              columns: [['name', { ko: '시스템' }], ['rule', { ko: '하는 일' }, { long: true }], ['fun', { ko: '돕는 재미' }, { ref: { card: 'fun', field: 'rows', col: 'act' } }]],
             },
           ],
         },
@@ -141,7 +142,7 @@ window.RAIL = {
               id: 'rows', type: 'rows', required: true, min: 1, max: 12, optionalBelow: 2,
               columns: [
                 ['from', { ko: '주는 시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }],
-                ['gives', { ko: '주는 것' }],
+                ['gives', { ko: '주는 것' }, { long: true }],
                 ['to', { ko: '받는 시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }],
               ],
             },
@@ -163,7 +164,7 @@ window.RAIL = {
           fields: [
             {
               id: 'rows', type: 'rows', required: true, min: 1, max: 12,
-              columns: [['system', { ko: '시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }], ['how', { ko: '순서와 규칙' }]],
+              columns: [['system', { ko: '시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }], ['how', { ko: '순서와 규칙' }, { long: true }]],
             },
           ],
         },

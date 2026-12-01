@@ -213,7 +213,8 @@ select.in { padding: 0 6px; }
 .yesno .f-label { font-weight: 400; font-size: 14px; }
 .f-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; min-width: 0; }
 .rows { display: flex; flex-direction: column; gap: 4px; }
-.row-cells { display: grid; gap: 4px; align-items: center; }
+.in.long { display: block; height: auto; min-height: 36px; padding: 7px 10px; line-height: 20px; resize: vertical; field-sizing: content; font: inherit; font-size: 14px; }
+.row-cells { display: grid; gap: 4px; align-items: start; }
 .row-head span { font-size: 12px; color: var(--muted); }
 .memo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .memo textarea { min-height: 72px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 400; resize: vertical; }

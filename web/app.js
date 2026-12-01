@@ -228,7 +228,13 @@ function renderWork() {
 
 const delIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
-const gridOf = (f) => `grid-template-columns: repeat(${f.columns.length}, minmax(0, 1fr)) 32px`;
+const gridOf = (f) => `grid-template-columns: ${f.columns.map(column).map((c) => `minmax(0, ${c.long ? 2 : 1}fr)`).join(' ')} 32px`;
+
+// One line of text. A long one gets a box that wraps and grows with its text; Enter and pasted
+// line breaks do not add lines (see the input and keydown handlers), so it stays one line.
+const lineBox = (attrs, v, long) => (long
+  ? `<textarea class="in long" ${attrs} rows="3" maxlength="1000">${esc(v || '')}</textarea>`
+  : `<input class="in" ${attrs} maxlength="1000" value="${esc(v || '')}">`);
 
 function fieldHtml(f, v) {
   const label = f.label ? `<span class="f-label">${esc(L(f.label))}</span>` : '';
@@ -236,7 +242,7 @@ function fieldHtml(f, v) {
   const named = (name) => `${esc(f.id)}-${name}`;
   switch (f.type) {
     case 'text':
-      return `<label class="f">${label}<input class="in" data-f="${esc(f.id)}" maxlength="1000" value="${esc(v || '')}" placeholder="${ph}"></label>`;
+      return `<label class="f">${label}${lineBox(`data-f="${esc(f.id)}" placeholder="${ph}"`, v, f.long)}</label>`;
     case 'list': {
       const items = (v?.length ? v : ['']).slice(0, f.max);
       return `<div class="f">${label}${items.map((x, i) => `<div class="item-row">
@@ -268,7 +274,7 @@ function fieldHtml(f, v) {
 // A text cell, or for a ref column a list of the other card's items.
 function cellHtml(f, col, cell, i) {
   const attrs = `data-f="${esc(f.id)}" data-i="${i}" data-c="${esc(col.id)}" aria-label="${esc(`${L(col.label)} ${i + 1}`)}"`;
-  if (!col.ref) return `<input class="in" ${attrs} maxlength="1000" value="${esc(cell || '')}">`;
+  if (!col.ref) return lineBox(attrs, cell, col.long);
   const choices = refChoices(cur.data.values, col.ref);
   const on = Number.isInteger(cell?.i) ? cell.i : -1;
   return `<select class="in" ${attrs}><option value="">${esc(tr(choices.length ? 'pick' : 'nothingToPick'))}</option>
@@ -736,8 +742,14 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
-document.addEventListener('input', (e) => { if (cur && e.target.closest('#work')) onInput(e.target); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal) closeModal(); });
+document.addEventListener('input', (e) => {
+  if (e.target.matches('textarea.long') && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+  if (cur && e.target.closest('#work')) onInput(e.target);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modal) closeModal();
+  if (e.key === 'Enter' && e.target.matches('textarea.long')) e.preventDefault();
+});
 
 document.documentElement.lang = lang;
 (async () => {

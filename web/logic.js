@@ -8,7 +8,7 @@
 'use strict';
 (function (root) {
   const filled = (s) => String(s ?? '').trim() !== '';
-  const column = ([id, label, opt = {}]) => ({ id, label, ref: opt.ref });
+  const column = ([id, label, opt = {}]) => ({ id, label, ref: opt.ref, long: opt.long });
 
   /** The items a ref offers now: [{ i, text }], blanks left out. */
   function refChoices(values, ref) {
