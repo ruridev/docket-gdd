@@ -124,7 +124,7 @@ window.RAIL = {
           },
           fields: [
             {
-              id: 'rows', type: 'rows', required: true, min: 1, max: 8,
+              id: 'rows', type: 'rows', required: true, min: 1, max: 12,
               columns: [['name', { ko: '시스템' }], ['rule', { ko: '하는 일' }], ['fun', { ko: '돕는 재미' }, { ref: { card: 'fun', field: 'rows', col: 'act' } }]],
             },
           ],
