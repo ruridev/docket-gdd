@@ -196,7 +196,7 @@ function fieldHtml(f, v) {
     }
     case 'multi':
     case 'one':
-      return `<fieldset class="f"><legend class="f-label">${esc(L(f.label))}</legend><div class="opts">${f.options.map(([id, l]) => {
+      return `<fieldset class="f"><legend class="f-label">${esc(L(f.label))}</legend>${f.hint ? `<p class="f-hint">${esc(L(f.hint))}</p>` : ''}<div class="opts">${f.options.map(([id, l]) => {
         const on = f.type === 'multi' ? (v || []).includes(id) : v === id;
         return `<label class="opt"><input type="${f.type === 'multi' ? 'checkbox' : 'radio'}" name="${named('opt')}" data-f="${esc(f.id)}" data-v="${esc(id)}"${on ? ' checked' : ''}>${esc(L(l))}</label>`;
       }).join('')}</div></fieldset>`;

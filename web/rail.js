@@ -2,6 +2,7 @@
 // app.js falls back to it. Field types:
 //   text: one line          list: one line per item (min..max)     one: pick one option
 //   multi: pick any options  rows: repeated rows of short columns   yesno: yes or no
+// A field may have a hint: one line shown under its label.
 // A card is done when every required field has an answer (rules in app.js, isFilled()).
 window.RAIL = {
   steps: [
@@ -23,12 +24,12 @@ window.RAIL = {
           id: 'audience',
           title: { ko: '누가, 어디서' },
           question: { ko: '누가, 어떤 기기로, 한 번에 얼마나 플레이하나요?' },
-          help: { ko: '타깃을 좁힐수록 뒤의 결정(조작, 한 판 길이, 난이도)이 쉬워져요. "모든 사람"보다 "출퇴근길에 짧게 즐기는 직장인"처럼 구체적으로 써 보세요.' },
-          example: { ko: '타깃: 퍼즐을 좋아하지만 긴 시간을 내기 어려운 직장인 · 플랫폼: 모바일 · 한 판: 5–30분' },
+          help: { ko: '타깃을 좁힐수록 뒤의 결정(조작, 한 번에 하는 시간, 난이도)이 쉬워져요. "모든 사람"보다 "출퇴근길에 짧게 즐기는 직장인"처럼 구체적으로 써 보세요.' },
+          example: { ko: '타깃: 퍼즐을 좋아하지만 긴 시간을 내기 어려운 직장인 · 플랫폼: 모바일 · 한 번에: 5–30분' },
           fields: [
             { id: 'player', type: 'text', required: true, label: { ko: '타깃 플레이어' }, placeholder: { ko: '어떤 사람이 이 게임을 하나요?' } },
             { id: 'platforms', type: 'multi', required: true, label: { ko: '플랫폼' }, options: [['pc', { ko: 'PC' }], ['mobile', { ko: '모바일' }], ['console', { ko: '콘솔' }], ['web', { ko: '웹 브라우저' }], ['other', { ko: '기타' }]] },
-            { id: 'session', type: 'one', required: true, label: { ko: '한 판의 길이' }, options: [['short', { ko: '5분 이하' }], ['mid', { ko: '5–30분' }], ['long', { ko: '30분–2시간' }], ['longer', { ko: '그 이상' }]] },
+            { id: 'session', type: 'one', required: true, label: { ko: '한 번에 플레이하는 시간' }, hint: { ko: '게임을 켜서 끌 때까지 보통 얼마나 하나요? 엔딩까지 걸리는 전체 시간이 아니에요.' }, options: [['short', { ko: '5분 이하' }], ['mid', { ko: '5–30분' }], ['long', { ko: '30분–2시간' }], ['longer', { ko: '그 이상' }]] },
           ],
         },
         {
