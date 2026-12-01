@@ -1,0 +1,19 @@
+{
+  "name": "docket-gdd",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ruridev/docket-gdd.git"
+  },
+  "description": "Write a game design document by filling in a guided set of steps.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
