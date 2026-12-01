@@ -14,7 +14,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (sel, root = document) => root.querySelector(sel);
 
 // ---------- state ----------
-let modal = null; // { type: 'settings', pane, user }
+let modal = null; // { type: 'settings' | 'rename' | 'delete', ... }
+let projects = null; // [{ id, title, updatedAt }]
+let cur = null; // the open project: { id, title, data: { values: { card: { field: value } }, memos: { card: text } } }
+const ui = { card: '' };
+const OPEN_KEY = 'docket-gdd-open';
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
 const apiToken = () => { try { return localStorage.getItem('docket-token') || '1'; } catch { return '1'; } };
@@ -44,13 +48,268 @@ function toast(text) {
 const closeIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 function closeModal() { modal = null; $('#modal').innerHTML = ''; }
 
+// ---------- rail ----------
+const L = (o) => (o ? o[lang] ?? o.ko ?? '' : '');
+const STEPS = window.RAIL.steps;
+const CARDS = STEPS.flatMap((s) => s.cards.map((c) => ({ ...c, step: s })));
+const cardById = (id) => CARDS.find((c) => c.id === id);
+const values = (cardId) => cur.data.values?.[cardId] || {};
+const filled = (s) => String(s ?? '').trim() !== '';
+
+/** Whether a field has an answer, by type (see rail.js). */
+function isFilled(f, v) {
+  switch (f.type) {
+    case 'text': return filled(v);
+    case 'list': return (v || []).filter(filled).length >= (f.min || 1);
+    case 'multi': return (v || []).length > 0;
+    case 'one': return filled(v);
+    case 'yesno': return v === true || v === false;
+    case 'rows': return (v || []).some((r) => f.columns.every(([c]) => filled(r?.[c])));
+    default: return false;
+  }
+}
+const cardDone = (c) => c.fields.every((f) => !f.required || isFilled(f, values(c.id)[f.id]));
+
+// ---------- saving ----------
+// Each change saves the whole project half a second later; a change made while saving saves again after it.
+const save = { timer: 0, busy: false, again: false, state: '' };
+function setSaveState(state) {
+  save.state = state;
+  const el = $('#saveState');
+  if (el) el.textContent = state ? tr(state) : '';
+}
+function scheduleSave() {
+  clearTimeout(save.timer);
+  setSaveState('saving');
+  save.timer = setTimeout(saveNow, 500);
+}
+async function saveNow() {
+  clearTimeout(save.timer);
+  if (save.busy) { save.again = true; return; }
+  save.busy = true;
+  const r = await api(`/api/projects/${cur.id}`, { method: 'PUT', body: { data: cur.data } }).catch(() => ({ ok: false }));
+  save.busy = false;
+  if (save.again) { save.again = false; return saveNow(); }
+  setSaveState(r.ok ? 'saved' : 'saveFailed');
+}
+// Leaving with a change not yet sent: send it anyway.
+window.addEventListener('pagehide', () => {
+  if (!cur || save.state !== 'saving') return;
+  fetch(`/api/projects/${cur.id}`, { method: 'PUT', keepalive: true, headers: { 'X-Docket-Gdd': apiToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ data: cur.data }) });
+});
+
+// ---------- projects ----------
+async function loadProjects() {
+  const r = await api('/api/projects');
+  projects = r.data.projects || [];
+}
+
+async function openProject(id) {
+  const r = await api(`/api/projects/${id}`);
+  if (!r.ok) { cur = null; try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ } return render(); }
+  cur = r.data.project;
+  cur.data.values ||= {};
+  cur.data.memos ||= {};
+  try { localStorage.setItem(OPEN_KEY, id); } catch { /* ignore */ }
+  ui.card = CARDS.find((c) => !cardDone(c))?.id || CARDS[0].id;
+  setSaveState('');
+  render();
+}
+
+async function closeProject() {
+  if (save.state === 'saving') await saveNow();
+  cur = null;
+  try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ }
+  await loadProjects();
+  render();
+}
+
 // ---------- panes ----------
 function render() {
   $('#settingsBtn').setAttribute('aria-label', tr('settings'));
   $('#settingsBtn').title = tr('settings');
-  $('#steps').innerHTML = `<h2 class="pane-title">${esc(tr('steps'))}</h2>`;
-  $('#work').innerHTML = `<p class="empty-d">${esc(tr('railSoon'))}</p>`;
-  $('#preview').innerHTML = `<h2 class="pane-title">${esc(tr('preview'))}</h2><p class="muted small">${esc(tr('previewEmpty'))}</p>`;
+  $('#hdrMid').innerHTML = cur
+    ? `<button class="btn" type="button" data-act="home">${esc(tr('back'))}</button><span class="cur-name">${esc(cur.title)}</span>`
+    : '';
+  renderSteps();
+  renderWork();
+  renderPreview();
+}
+
+const check = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
+
+function renderSteps() {
+  if (!cur) {
+    $('#steps').innerHTML = `<h2 class="pane-title">${esc(tr('steps'))}</h2><p class="steps-empty">${esc(tr('openOne'))}</p>`;
+    return;
+  }
+  $('#steps').innerHTML = `<h2 class="pane-title">${esc(tr('steps'))}</h2>` + STEPS.map((s, i) => {
+    const done = s.cards.filter(cardDone).length;
+    return `<section class="step${s.soon ? ' soon' : ''}">
+      <h3 class="step-head"><span>${i + 1}. ${esc(L(s.title))}</span><span class="step-n">${s.soon ? esc(tr('soon')) : esc(tr('progress', { n: done, total: s.cards.length }))}</span></h3>
+      ${s.cards.map((c) => {
+        const ok = cardDone(c);
+        return `<button type="button" class="card-btn${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"${ui.card === c.id ? ' aria-current="step"' : ''}>
+          <span class="mark${ok ? ' done' : ''}" title="${esc(tr(ok ? 'done' : 'empty'))}">${ok ? check : ''}</span><span class="nm">${esc(L(c.title))}</span></button>`;
+      }).join('')}
+    </section>`;
+  }).join('');
+}
+
+function renderWork() {
+  if (!cur) return renderProjects();
+  const c = cardById(ui.card);
+  const v = values(c.id);
+  const inStep = c.step.cards;
+  const i = inStep.indexOf(inStep.find((x) => x.id === c.id));
+  const next = inStep[i + 1];
+  $('#work').innerHTML = `<div class="card-form" data-cardform="${esc(c.id)}">
+    <div class="card-top"><span class="muted small">${esc(L(c.step.title))} · ${esc(L(c.title))}</span><span class="muted small" id="saveState" role="status">${save.state ? esc(tr(save.state)) : ''}</span></div>
+    <h1 class="question">${esc(L(c.question))}</h1>
+    <p class="help">${esc(L(c.help))}</p>
+    <div class="example"><span class="example-l">${esc(tr('example'))}</span><p>${esc(L(c.example))}</p></div>
+    ${c.fields.map((f) => fieldHtml(f, v[f.id])).join('')}
+    <label class="memo"><span>${esc(tr('memo'))}</span><textarea data-memo rows="3" maxlength="4000" placeholder="${esc(tr('memoHint'))}">${esc(cur.data.memos[c.id] || '')}</textarea></label>
+    <div class="card-nav">
+      <button class="btn" type="button" data-card="${esc(inStep[i - 1]?.id || '')}"${i === 0 ? ' disabled' : ''}>${esc(tr('prev'))}</button>
+      ${next ? `<button class="btn btn-primary" type="button" data-card="${esc(next.id)}">${esc(tr('next'))}</button>` : `<span class="muted small">${esc(tr('nextSoon'))}</span>`}
+    </div>
+  </div>`;
+}
+
+const delIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+function fieldHtml(f, v) {
+  const label = f.label ? `<span class="f-label">${esc(L(f.label))}</span>` : '';
+  const ph = esc(L(f.placeholder));
+  const named = (name) => `${esc(f.id)}-${name}`;
+  switch (f.type) {
+    case 'text':
+      return `<label class="f">${label}<input class="in" data-f="${esc(f.id)}" maxlength="400" value="${esc(v || '')}" placeholder="${ph}"></label>`;
+    case 'list': {
+      const items = (v?.length ? v : ['']).slice(0, f.max);
+      return `<div class="f">${label}${items.map((x, i) => `<div class="item-row">
+          <input class="in" data-f="${esc(f.id)}" data-i="${i}" maxlength="400" value="${esc(x)}" placeholder="${ph}" aria-label="${esc(`${tr('item')} ${i + 1}`)}">
+          ${items.length > (f.min || 1) ? `<button class="icon-btn" type="button" data-act="delItem" data-f="${esc(f.id)}" data-i="${i}" aria-label="${esc(tr('remove'))}" title="${esc(tr('remove'))}">${delIcon}</button>` : ''}
+        </div>`).join('')}
+        ${items.length < f.max ? `<div><button class="btn btn-sm" type="button" data-act="addItem" data-f="${esc(f.id)}">${esc(tr('add'))}</button></div>` : ''}</div>`;
+    }
+    case 'multi':
+    case 'one':
+      return `<fieldset class="f"><legend class="f-label">${esc(L(f.label))}</legend><div class="opts">${f.options.map(([id, l]) => {
+        const on = f.type === 'multi' ? (v || []).includes(id) : v === id;
+        return `<label class="opt"><input type="${f.type === 'multi' ? 'checkbox' : 'radio'}" name="${named('opt')}" data-f="${esc(f.id)}" data-v="${esc(id)}"${on ? ' checked' : ''}>${esc(L(l))}</label>`;
+      }).join('')}</div></fieldset>`;
+    case 'yesno':
+      return `<div class="f yesno" role="radiogroup" aria-label="${esc(L(f.label))}"><span class="f-label">${esc(L(f.label))}</span><div class="opts">${[[true, 'yes'], [false, 'no']].map(([b, l]) => `<label class="opt"><input type="radio" name="${named('yn')}" data-f="${esc(f.id)}" data-v="${b}"${v === b ? ' checked' : ''}>${esc(tr(l))}</label>`).join('')}</div></div>`;
+    case 'rows': {
+      const rows = (v?.length ? v : [{}]).slice(0, f.max);
+      return `<div class="f">${label}<div class="rows">
+        <div class="row-cells row-head" aria-hidden="true">${f.columns.map(([, l]) => `<span>${esc(L(l))}</span>`).join('')}<span></span></div>
+        ${rows.map((r, i) => `<div class="row-cells">${f.columns.map(([c, l]) => `<input class="in" data-f="${esc(f.id)}" data-i="${i}" data-c="${esc(c)}" maxlength="400" value="${esc(r?.[c] || '')}" aria-label="${esc(`${L(l)} ${i + 1}`)}">`).join('')}
+          ${rows.length > (f.min || 1) ? `<button class="icon-btn" type="button" data-act="delItem" data-f="${esc(f.id)}" data-i="${i}" aria-label="${esc(tr('remove'))}" title="${esc(tr('remove'))}">${delIcon}</button>` : '<span></span>'}</div>`).join('')}
+        </div>${rows.length < f.max ? `<div><button class="btn btn-sm" type="button" data-act="addItem" data-f="${esc(f.id)}">${esc(tr('add'))}</button></div>` : ''}</div>`;
+    }
+    default: return '';
+  }
+}
+
+function renderProjects() {
+  const list = projects || [];
+  $('#work').innerHTML = `<div class="projects">
+    <h1 class="question">${esc(tr('myProjects'))}</h1>
+    <form class="new-row" data-form="create"><input class="in" id="newTitle" maxlength="100" placeholder="${esc(tr('newTitle'))}" aria-label="${esc(tr('newTitle'))}"><button class="btn btn-primary" type="submit">${esc(tr('create'))}</button></form>
+    ${list.length ? `<div class="plist">${list.map((p) => `<div class="prow">
+      <button class="prow-open" type="button" data-open="${esc(p.id)}"><span class="nm">${esc(p.title)}</span><span class="muted small">${esc(tr('updated', { t: new Date(p.updatedAt).toLocaleString(lang) }))}</span></button>
+      <button class="btn btn-sm" type="button" data-rename="${esc(p.id)}">${esc(tr('rename'))}</button>
+      <button class="btn btn-sm btn-danger" type="button" data-del="${esc(p.id)}">${esc(tr('del'))}</button>
+    </div>`).join('')}</div>` : `<p class="muted">${esc(tr('noProjects'))}</p>`}
+  </div>`;
+}
+
+// The design document so far, built from the rail. Clicking a section opens its card.
+function answerHtml(f, v) {
+  switch (f.type) {
+    case 'text': return filled(v) ? `<p>${f.label ? `<b>${esc(L(f.label))}</b>: ` : ''}${esc(v)}</p>` : '';
+    case 'list': { const xs = (v || []).filter(filled); return xs.length ? `<ul>${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
+    case 'multi': return (v || []).length ? `<p><b>${esc(L(f.label))}</b>: ${esc(f.options.filter(([id]) => v.includes(id)).map(([, l]) => L(l)).join(', '))}</p>` : '';
+    case 'one': { const o = f.options.find(([id]) => id === v); return o ? `<p><b>${esc(L(f.label))}</b>: ${esc(L(o[1]))}</p>` : ''; }
+    case 'yesno': return v === true || v === false ? `<li>${esc(L(f.label))}: ${esc(tr(v ? 'yes' : 'no'))}</li>` : '';
+    case 'rows': {
+      const rs = (v || []).filter((r) => f.columns.some(([c]) => filled(r?.[c])));
+      return rs.length ? `<ul>${rs.map((r) => `<li><b>${esc(r[f.columns[0][0]] || '—')}</b>${f.columns.slice(1).filter(([c]) => filled(r[c])).map(([c, l]) => ` · ${esc(L(l))}: ${esc(r[c])}`).join('')}</li>`).join('')}</ul>` : '';
+    }
+    default: return '';
+  }
+}
+
+function renderPreview() {
+  if (!cur) {
+    $('#preview').innerHTML = `<h2 class="pane-title">${esc(tr('preview'))}</h2><p class="muted small">${esc(tr('previewEmpty'))}</p>`;
+    return;
+  }
+  const doc = STEPS.filter((s) => !s.soon).map((s, i) => `<h2>${i + 1}. ${esc(L(s.title))}</h2>${s.cards.map((c) => {
+    const v = values(c.id);
+    const parts = c.fields.map((f) => answerHtml(f, v[f.id])).join('');
+    const body = c.fields.every((f) => f.type === 'yesno') && parts ? `<ul>${parts}</ul>` : parts;
+    const memo = cur.data.memos[c.id];
+    return `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(L(c.title))}</h3>${body || `<p class="muted">${esc(tr('emptyCard'))}</p>`}${filled(memo) ? `<p class="doc-memo">${esc(memo)}</p>` : ''}</section>`;
+  }).join('')}`).join('');
+  $('#preview').innerHTML = `<h2 class="pane-title">${esc(tr('preview'))}</h2><article class="doc"><h1>${esc(cur.title)}</h1>${doc}</article>`;
+}
+
+// ---------- editing ----------
+function onInput(el) {
+  const c = cardById(ui.card);
+  if (el.matches('[data-memo]')) {
+    cur.data.memos[c.id] = el.value;
+  } else {
+    const f = c.fields.find((x) => x.id === el.dataset.f);
+    if (!f) return;
+    const v = (cur.data.values[c.id] ||= {});
+    const i = Number(el.dataset.i);
+    if (f.type === 'text') v[f.id] = el.value;
+    else if (f.type === 'list') { v[f.id] = [...(v[f.id] || [''])]; v[f.id][i] = el.value; }
+    else if (f.type === 'rows') { v[f.id] = (v[f.id] || [{}]).map((r) => ({ ...r })); v[f.id][i] = { ...v[f.id][i], [el.dataset.c]: el.value }; }
+    else if (f.type === 'one') v[f.id] = el.dataset.v;
+    else if (f.type === 'yesno') v[f.id] = el.dataset.v === 'true';
+    else if (f.type === 'multi') {
+      const set = new Set(v[f.id] || []);
+      if (el.checked) set.add(el.dataset.v); else set.delete(el.dataset.v);
+      v[f.id] = f.options.map(([id]) => id).filter((id) => set.has(id));
+    }
+  }
+  scheduleSave();
+  renderSteps();
+  renderPreview();
+}
+
+function changeItems(fid, i) {
+  const c = cardById(ui.card);
+  const f = c.fields.find((x) => x.id === fid);
+  const v = (cur.data.values[c.id] ||= {});
+  const blank = f.type === 'rows' ? {} : '';
+  const items = [...(v[fid]?.length ? v[fid] : [blank])];
+  if (i === undefined) items.push(blank); else items.splice(i, 1);
+  v[fid] = items;
+  scheduleSave();
+  render();
+  if (i === undefined) $(`#work [data-f="${fid}"][data-i="${items.length - 1}"]`)?.focus();
+}
+
+// ---------- dialogs: rename, delete ----------
+function renderDialog() {
+  const p = projects.find((x) => x.id === modal.id);
+  const head = (t) => `<div class="dlg-head"><h2>${esc(t)}</h2><span class="grow"></span><button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>`;
+  $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg edit-dlg" role="dialog" aria-modal="true" aria-label="${esc(tr(modal.type === 'rename' ? 'rename' : 'del'))}">
+    ${modal.type === 'rename'
+      ? `${head(tr('rename'))}<form class="dlg-body" data-form="rename"><label class="field">${esc(tr('newTitle'))}<input id="renameTitle" maxlength="100" value="${esc(p.title)}"></label>
+        <p class="note err" id="dlgErr" role="alert"></p>
+        <div class="dlg-foot"><button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button><button class="btn btn-primary" type="submit">${esc(tr('save'))}</button></div></form>`
+      : `${head(tr('del'))}<div class="dlg-body"><p class="m0">${esc(tr('delConfirm', { title: p.title }))}</p>
+        <div class="dlg-foot"><button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button><button class="btn btn-primary btn-danger-fill" type="button" data-act="confirmDel">${esc(tr('del'))}</button></div></div>`}
+  </section></div>`;
+  $(modal.type === 'rename' ? '#renameTitle' : '[data-act="confirmDel"]').focus();
 }
 
 // ---------- settings ----------
@@ -99,7 +358,7 @@ function openSettings() {
 
 // ---------- events ----------
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('button, a, [data-overlay]');
+  const t = e.target.closest('button, a, [data-overlay], .doc-sec');
   if (!t) return;
   if (t.matches('[data-overlay]')) { if (e.target === t) closeModal(); return; }
   const d = t.dataset;
@@ -113,13 +372,57 @@ document.addEventListener('click', async (e) => {
     render();
     return renderSettings();
   }
+  if (d.card && cur) {
+    ui.card = d.card;
+    render();
+    return $('#work').scrollTo(0, 0);
+  }
+  if (d.open) return openProject(d.open);
+  if (d.rename) { modal = { type: 'rename', id: d.rename }; return renderDialog(); }
+  if (d.del) { modal = { type: 'delete', id: d.del }; return renderDialog(); }
   switch (d.act) {
     case 'close': return closeModal();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
+    case 'home': return closeProject();
+    case 'addItem': return changeItems(d.f);
+    case 'delItem': return changeItems(d.f, Number(d.i));
+    case 'confirmDel': {
+      const r = await api(`/api/projects/${modal.id}`, { method: 'DELETE' });
+      if (!r.ok) return toast(tr('failed'));
+      closeModal();
+      await loadProjects();
+      return render();
+    }
     default:
   }
 });
+
+document.addEventListener('submit', async (e) => {
+  const form = e.target.dataset.form;
+  if (!form) return;
+  e.preventDefault();
+  if (form === 'create') {
+    const r = await api('/api/projects', { method: 'POST', body: { title: $('#newTitle').value } });
+    if (!r.ok) return toast(tr('errTitle'));
+    return openProject(r.data.project.id);
+  }
+  if (form === 'rename') {
+    const r = await api(`/api/projects/${modal.id}`, { method: 'PUT', body: { title: $('#renameTitle').value } });
+    if (!r.ok) { $('#dlgErr').textContent = tr('errTitle'); return; }
+    closeModal();
+    await loadProjects();
+    return render();
+  }
+});
+
+document.addEventListener('input', (e) => { if (cur && e.target.closest('#work')) onInput(e.target); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal) closeModal(); });
 
 document.documentElement.lang = lang;
-render();
+(async () => {
+  await loadProjects();
+  let open = '';
+  try { open = localStorage.getItem(OPEN_KEY) || ''; } catch { /* ignore */ }
+  if (open && projects.some((p) => p.id === open)) return openProject(open);
+  render();
+})();

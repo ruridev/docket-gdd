@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DATA_DIR, WEB_DIR, portFromArgs } from './paths.js';
 import { createAuth } from './auth.js';
+import { Projects } from './projects.js';
 
 const PORT = portFromArgs();
 const auth = createAuth({ file: path.join(DATA_DIR, 'auth.json'), cookie: 'docket_gdd_session', header: 'x-docket-gdd' });
@@ -68,6 +69,8 @@ function serveStatic(req, res, pathname) {
   fs.createReadStream(file).pipe(res);
 }
 
+const projects = new Projects(path.join(DATA_DIR, 'projects'));
+
 const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const allowedOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
 
@@ -79,7 +82,8 @@ async function handleApi(req, res, url) {
   const signIn = await auth.route(req, res, url.pathname, () => readBody(req));
   if (signIn) return send(res, signIn.status, signIn.body);
   if (!auth.apiUser(req)) return send(res, 401, { error: 'signin' });
-  return send(res, 404, { error: 'not_found' });
+  const r = await projects.route(req, url.pathname, () => readBody(req));
+  return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
 }
 
 const server = http.createServer(async (req, res) => {
