@@ -90,6 +90,23 @@
     return incomplete(card, values).length ? 'review' : 'done';
   }
 
+  /**
+   * Trait ids to offer as rows (card.suggest, see rail.js): traits answered "yes", minus those a row
+   * already covers (added by the button, which tags the row with the trait, or named the same) and
+   * those the user dismissed (data.dismissed[card.id]).
+   */
+  function suggestions(card, data) {
+    const sg = card.suggest;
+    if (!sg) return [];
+    const traits = data.values?.[sg.card] || {};
+    const rows = data.values?.[card.id]?.[sg.field] || [];
+    const names = new Set(rows.map((r) => String(r?.[sg.col] ?? '').trim()));
+    const tagged = new Set(rows.map((r) => r?.trait));
+    const dismissed = new Set(data.dismissed?.[card.id] || []);
+    return Object.keys(sg.names).filter((id) => traits[id] === true && !tagged.has(id) && !dismissed.has(id)
+      && !Object.values(sg.names[id]).some((n) => names.has(n)));
+  }
+
   // ---------- the document ----------
   // A card's answers as lines. A line is { li, segs }: li lines are list items, others paragraphs.
   // A seg is { t, b } (b = bold) or { t, warn } (a pick that needs review).
@@ -159,5 +176,5 @@
     return out.join('\n') + '\n';
   }
 
-  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, doc, markdown };
+  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, doc, markdown };
 })(globalThis);

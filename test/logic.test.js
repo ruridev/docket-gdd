@@ -102,3 +102,21 @@ test('a half-filled row needs review, even when another row is complete; empty r
   values.systems.rows[1].fun = { i: 0, seen: 'Explore' };
   assert.equal(status(systems, values), 'done');
 });
+
+test('a trait is suggested until a row carries it, a row has its name, or the user dismisses it', () => {
+  const { suggestions } = globalThis.GddLogic;
+  const card = {
+    id: 'systems',
+    suggest: { field: 'rows', col: 'name', card: 'traits', names: { growth: { ko: 'Growth' }, creation: { ko: 'Sharing' }, combat: { ko: 'Combat' } } },
+    fields: [],
+  };
+  const data = { values: { traits: { growth: true, creation: true, combat: false }, systems: { rows: [] } } };
+  assert.deepEqual(suggestions(card, data), ['growth', 'creation']);
+  data.values.systems.rows.push({ name: 'Leveling', trait: 'growth' }); // added by the button, then renamed
+  assert.deepEqual(suggestions(card, data), ['creation']);
+  data.dismissed = { systems: ['creation'] }; // the user's own "Workshop" row covers it
+  assert.deepEqual(suggestions(card, data), []);
+  data.dismissed = {};
+  data.values.systems.rows.push({ name: ' Sharing ' });
+  assert.deepEqual(suggestions(card, data), []);
+});

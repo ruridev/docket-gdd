@@ -236,16 +236,16 @@ function reviewHtml(c) {
   </div>`;
 }
 
-// Buttons for the step 1 traits answered "yes" that have no row of that name yet.
+// Buttons for the step 1 traits answered "yes" that no row covers yet, each with an × for
+// "I already have this under another name".
 function suggestHtml(c) {
-  const sg = c.suggest;
-  if (!sg) return '';
-  const traits = values(sg.card);
-  const have = new Set((values(c.id)[sg.field] || []).map((r) => String(r?.[sg.col] ?? '').trim()));
-  const names = Object.entries(sg.names).filter(([id, n]) => traits[id] === true && !have.has(L(n)));
-  if (!names.length) return '';
+  const ids = window.GddLogic.suggestions(c, cur.data);
+  if (!ids.length) return '';
   return `<div class="suggest"><span class="muted small">${esc(tr('suggestHelp'))}</span><div class="chips">
-    ${names.map(([id, n]) => `<button class="chip" type="button" data-act="suggest" data-name="${esc(L(n))}">+ ${esc(L(n))}</button>`).join('')}</div></div>`;
+    ${ids.map((id) => {
+      const n = L(c.suggest.names[id]);
+      return `<span class="sg"><button class="chip" type="button" data-act="suggest" data-trait="${esc(id)}">+ ${esc(n)}</button><button class="sg-x" type="button" data-act="dismiss" data-trait="${esc(id)}" aria-label="${esc(tr('dismiss', { name: n }))}" title="${esc(tr('dismiss', { name: n }))}">${delIcon}</button></span>`;
+    }).join('')}</div></div>`;
 }
 
 function renderProjects() {
@@ -361,15 +361,17 @@ function confirmRef(fid, i, cid) {
   render();
 }
 
-// Add a row named after a trait, filling the first empty row if there is one.
-function addSuggested(name) {
+// Add a row named after a trait, filling the first empty row if there is one. The row keeps the
+// trait id, so renaming it does not bring the suggestion back.
+function addSuggested(trait) {
   const c = cardById(ui.card);
   const { field, col } = c.suggest;
+  const name = L(c.suggest.names[trait]);
   const v = (cur.data.values[c.id] ||= {});
   const rows = (v[field]?.length ? v[field] : [{}]).map((r) => ({ ...r }));
   const empty = rows.findIndex((r) => Object.values(r).every((x) => x == null || x === ''));
-  if (empty >= 0) rows[empty][col] = name;
-  else if (rows.length < c.fields.find((x) => x.id === field).max) rows.push({ [col]: name });
+  if (empty >= 0) Object.assign(rows[empty], { [col]: name, trait });
+  else if (rows.length < c.fields.find((x) => x.id === field).max) rows.push({ [col]: name, trait });
   else return toast(tr('full'));
   v[field] = rows;
   scheduleSave();
@@ -479,7 +481,13 @@ document.addEventListener('click', async (e) => {
     case 'addItem': return changeItems(d.f);
     case 'delItem': return changeItems(d.f, Number(d.i));
     case 'confirmRef': return confirmRef(d.f, Number(d.i), d.c);
-    case 'suggest': return addSuggested(d.name);
+    case 'suggest': return addSuggested(d.trait);
+    case 'dismiss': {
+      const id = ui.card;
+      cur.data.dismissed = { ...cur.data.dismissed, [id]: [...(cur.data.dismissed?.[id] || []), d.trait] };
+      scheduleSave();
+      return refreshNotices();
+    }
     case 'exportMd': return exportMarkdown();
     case 'print': return window.print();
     case 'confirmDel': {

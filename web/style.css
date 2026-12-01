@@ -164,6 +164,10 @@ a.icon-btn { color: var(--muted); }
 .notice.warn strong { color: var(--warn); }
 .review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
 .suggest { display: flex; flex-direction: column; gap: 6px; }
+.sg { display: inline-flex; align-items: center; }
+.sg .chip { border-radius: 999px 0 0 999px; }
+.sg-x { height: 26px; width: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-left: 0; border-radius: 0 999px 999px 0; background: var(--bg); color: var(--muted); }
+.sg-x:hover { color: var(--danger); border-color: var(--danger); }
 select.in { padding: 0 6px; }
 .doc-warn { color: var(--warn); }
 
