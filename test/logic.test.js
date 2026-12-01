@@ -162,3 +162,21 @@ test('AI edits are checked per field type, and picks given as text become picks'
   ]);
   assert.equal(values.fun.rows.length, 1); // the input is left alone
 });
+
+test('AI text longer than a field allows is refused, not cut', () => {
+  const { applyEdits } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [
+    { id: 'goal', title: 'Goal', fields: [{ id: 'goal', type: 'text' }] },
+    { id: 'systems', title: 'Systems', fields: [{ id: 'rows', type: 'rows', max: 8, columns: [['name', 'Name'], ['rule', 'Rule']] }] },
+  ] }];
+  const values = { goal: { goal: 'Escape' }, systems: { rows: [{ name: 'Jobs', rule: 'Fix' }] } };
+  const long = 'x'.repeat(900);
+  const ok = applyEdits(steps, values, [{ card: 'goal', field: 'goal', value: JSON.stringify(long) }]);
+  assert.equal(ok.values.goal.goal, long); // 900 characters fit
+  const r = applyEdits(steps, values, [
+    { card: 'goal', field: 'goal', value: JSON.stringify('y'.repeat(1001)) },
+    { card: 'systems', field: 'rows', value: JSON.stringify([{ name: 'Jobs', rule: 'z'.repeat(1001) }]) },
+  ]);
+  assert.equal(r.rejected, 2);
+  assert.deepEqual(r.values, values);
+});

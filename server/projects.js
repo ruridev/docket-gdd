@@ -98,6 +98,9 @@ export class Projects {
     if (req.method !== 'PUT') return { status: 405, body: { error: 'method' } };
     const body = await readBody();
     if (!body || typeof body !== 'object') return { status: 400, body: { error: 'body' } };
+    // base: the updatedAt of the copy the page edited, required with data. A newer file means another
+    // tab or an edit outside the app got there first.
+    if ('data' in body && body.base !== this.get(id).updatedAt) return { status: 409, body: { error: 'stale' } };
     const change = {};
     if ('title' in body) {
       change.title = checkTitle(body.title);

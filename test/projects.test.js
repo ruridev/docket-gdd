@@ -34,8 +34,9 @@ test('a project is created, listed, saved, renamed and deleted', async () => {
   assert.match(project.id, /^[0-9a-f]{12}$/);
 
   const data = { values: { pitch: { text: 'A cat delivers mail' } }, memos: { pitch: 'draft' } };
-  assert.equal((await s.call(`/api/projects/${project.id}`, { method: 'PUT', body: { data } })).status, 200);
-  assert.equal((await s.call(`/api/projects/${project.id}`, { method: 'PUT', body: { data: [] } })).status, 400);
+  const saved = await s.call(`/api/projects/${project.id}`, { method: 'PUT', body: { data, base: project.updatedAt } });
+  assert.equal(saved.status, 200);
+  assert.equal((await s.call(`/api/projects/${project.id}`, { method: 'PUT', body: { data: [], base: saved.data.project.updatedAt } })).status, 400);
   assert.equal((await s.call(`/api/projects/${project.id}`, { method: 'PUT', body: { title: 'Post cat' } })).status, 200);
   const got = (await s.call(`/api/projects/${project.id}`)).data.project;
   assert.equal(got.title, 'Post cat');
@@ -48,6 +49,23 @@ test('a project is created, listed, saved, renamed and deleted', async () => {
   assert.equal((await s.call(`/api/projects/${project.id}`, { method: 'DELETE' })).status, 200);
   assert.equal((await s.call(`/api/projects/${project.id}`)).status, 404);
   assert.ok(!fs.existsSync(file));
+});
+
+test('a save based on an older copy is refused, so another tab cannot overwrite newer changes', async () => {
+  const { project } = (await s.call('/api/projects', { method: 'POST', body: { title: 'Two tabs' } })).data;
+  const url = `/api/projects/${project.id}`;
+  await new Promise((r) => setTimeout(r, 5));
+  const first = await s.call(url, { method: 'PUT', body: { data: { memos: { a: 'new' } }, base: project.updatedAt } });
+  assert.equal(first.status, 200);
+  assert.notEqual(first.data.project.updatedAt, project.updatedAt);
+  const stale = await s.call(url, { method: 'PUT', body: { data: { memos: {} }, base: project.updatedAt } });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.data.error, 'stale');
+  // A page from before this check sends no base at all.
+  assert.equal((await s.call(url, { method: 'PUT', body: { data: { memos: {} } } })).status, 409);
+  assert.deepEqual((await s.call(url)).data.project.data, { memos: { a: 'new' } });
+  const next = await s.call(url, { method: 'PUT', body: { data: { memos: { a: 'newer' } }, base: first.data.project.updatedAt } });
+  assert.equal(next.status, 200);
 });
 
 test('an id that is not ours is not found, path tricks included', async () => {

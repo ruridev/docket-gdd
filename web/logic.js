@@ -147,20 +147,27 @@
     })));
   }
 
-  const line400 = (v) => (typeof v === 'string' ? v.trim().slice(0, 400) : undefined);
+  // One line of text as the page allows it (MAX_LINE characters). Longer AI text is refused, not cut,
+  // so a fix never drops the end of an answer.
+  const MAX_LINE = 1000;
+  const line = (v) => (typeof v === 'string' && v.trim().length <= MAX_LINE ? v.trim() : undefined);
+  const lines = (list) => (list.every((x) => x !== undefined) ? list : undefined);
 
   /** An AI value checked against its field, or undefined when it does not fit. Picks stay text here. */
   function coerce(f, v) {
     const ids = (f.options || []).map(([id]) => id);
     switch (f.type) {
-      case 'text': return line400(v);
-      case 'list': return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.slice(0, f.max || 20).map(line400) : undefined;
+      case 'text': return line(v);
+      case 'list': return Array.isArray(v) ? lines(v.slice(0, f.max || 20).map(line)) : undefined;
       case 'one': return ids.includes(v) ? v : undefined;
       case 'multi': return Array.isArray(v) && v.every((x) => ids.includes(x)) ? ids.filter((id) => v.includes(id)) : undefined;
       case 'yesno': return typeof v === 'boolean' ? v : undefined;
       case 'rows':
         if (!Array.isArray(v) || !v.every((r) => r && typeof r === 'object' && !Array.isArray(r))) return undefined;
-        return v.slice(0, f.max || 20).map((r) => Object.fromEntries(f.columns.map(column).map((c) => [c.id, line400(r[c.id]) ?? ''])));
+        return lines(v.slice(0, f.max || 20).map((r) => {
+          const cells = f.columns.map(column).map((c) => [c.id, r[c.id] === undefined || r[c.id] === null ? '' : line(r[c.id])]);
+          return cells.every(([, x]) => x !== undefined) ? Object.fromEntries(cells) : undefined;
+        }));
       default: return undefined;
     }
   }

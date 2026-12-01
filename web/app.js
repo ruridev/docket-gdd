@@ -75,15 +75,19 @@ async function saveNow() {
   clearTimeout(save.timer);
   if (save.busy) { save.again = true; return; }
   save.busy = true;
-  const r = await api(`/api/projects/${cur.id}`, { method: 'PUT', body: { data: cur.data } }).catch(() => ({ ok: false }));
+  const r = await api(`/api/projects/${cur.id}`, { method: 'PUT', body: { data: cur.data, base: cur.updatedAt } }).catch(() => ({ ok: false, data: {} }));
   save.busy = false;
+  if (r.ok) cur.updatedAt = r.data.project.updatedAt;
+  // The file changed since this page loaded it (another tab, or an edit outside the app): keep it,
+  // and ask for a reload instead of overwriting it.
+  if (r.data?.error === 'stale') { save.again = false; setSaveState('saveStale'); return toast(tr('saveStale')); }
   if (save.again) { save.again = false; return saveNow(); }
   setSaveState(r.ok ? 'saved' : 'saveFailed');
 }
 // Leaving with a change not yet sent: send it anyway.
 window.addEventListener('pagehide', () => {
   if (!cur || save.state !== 'saving') return;
-  fetch(`/api/projects/${cur.id}`, { method: 'PUT', keepalive: true, headers: { 'X-Docket-Gdd': apiToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ data: cur.data }) });
+  fetch(`/api/projects/${cur.id}`, { method: 'PUT', keepalive: true, headers: { 'X-Docket-Gdd': apiToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ data: cur.data, base: cur.updatedAt }) });
 });
 
 // ---------- projects ----------
@@ -180,11 +184,11 @@ function fieldHtml(f, v) {
   const named = (name) => `${esc(f.id)}-${name}`;
   switch (f.type) {
     case 'text':
-      return `<label class="f">${label}<input class="in" data-f="${esc(f.id)}" maxlength="400" value="${esc(v || '')}" placeholder="${ph}"></label>`;
+      return `<label class="f">${label}<input class="in" data-f="${esc(f.id)}" maxlength="1000" value="${esc(v || '')}" placeholder="${ph}"></label>`;
     case 'list': {
       const items = (v?.length ? v : ['']).slice(0, f.max);
       return `<div class="f">${label}${items.map((x, i) => `<div class="item-row">
-          <input class="in" data-f="${esc(f.id)}" data-i="${i}" maxlength="400" value="${esc(x)}" placeholder="${ph}" aria-label="${esc(`${tr('item')} ${i + 1}`)}">
+          <input class="in" data-f="${esc(f.id)}" data-i="${i}" maxlength="1000" value="${esc(x)}" placeholder="${ph}" aria-label="${esc(`${tr('item')} ${i + 1}`)}">
           ${items.length > (f.min || 1) ? `<button class="icon-btn" type="button" data-act="delItem" data-f="${esc(f.id)}" data-i="${i}" aria-label="${esc(tr('remove'))}" title="${esc(tr('remove'))}">${delIcon}</button>` : ''}
         </div>`).join('')}
         ${items.length < f.max ? `<div><button class="btn btn-sm" type="button" data-act="addItem" data-f="${esc(f.id)}">${esc(tr('add'))}</button></div>` : ''}</div>`;
@@ -212,7 +216,7 @@ function fieldHtml(f, v) {
 // A text cell, or for a ref column a list of the other card's items.
 function cellHtml(f, col, cell, i) {
   const attrs = `data-f="${esc(f.id)}" data-i="${i}" data-c="${esc(col.id)}" aria-label="${esc(`${L(col.label)} ${i + 1}`)}"`;
-  if (!col.ref) return `<input class="in" ${attrs} maxlength="400" value="${esc(cell || '')}">`;
+  if (!col.ref) return `<input class="in" ${attrs} maxlength="1000" value="${esc(cell || '')}">`;
   const choices = refChoices(cur.data.values, col.ref);
   const on = Number.isInteger(cell?.i) ? cell.i : -1;
   return `<select class="in" ${attrs}><option value="">${esc(tr(choices.length ? 'pick' : 'nothingToPick'))}</option>
