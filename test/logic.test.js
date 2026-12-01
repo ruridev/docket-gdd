@@ -90,3 +90,15 @@ test('the document turns into Markdown, with stale picks marked and user text es
     '', '### Empty', '', '_Nothing yet_', '',
   ].join('\n'));
 });
+
+test('a half-filled row needs review, even when another row is complete; empty rows do not count', () => {
+  const { incomplete } = globalThis.GddLogic;
+  const values = {
+    fun: { items: ['Explore'] },
+    systems: { rows: [{ name: 'Map', fun: { i: 0, seen: 'Explore' } }, { name: 'Mood' }, { name: '', fun: null }] },
+  };
+  assert.equal(status(systems, values), 'review');
+  assert.deepEqual(incomplete(systems, values), [{ field: 'rows', row: 1, missing: ['fun'] }]);
+  values.systems.rows[1].fun = { i: 0, seen: 'Explore' };
+  assert.equal(status(systems, values), 'done');
+});

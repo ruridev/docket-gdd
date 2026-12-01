@@ -2,8 +2,8 @@
 window.I18N = {
   ko: {
     print: '인쇄', printHelp: '기획서만 인쇄합니다. 인쇄 창에서 PDF로 저장할 수도 있습니다.', exportMdHelp: '기획서를 Markdown 파일로 내려받습니다.',
-    pick: '고르기', nothingToPick: '고를 항목이 없음 (앞 칸을 먼저 채우세요)', review: '확인 필요', reviewTitle: '확인 필요: 고른 항목이 바뀌었어요',
-    reviewChanged: "{row}번째 줄: '{seen}' → '{now}'", reviewGone: "{row}번째 줄: '{seen}'이(가) 없어졌어요. 다시 골라 주세요.", confirm: '이대로 확인', clearPick: '선택 지우기',
+    pick: '고르기', nothingToPick: '고를 항목이 없음 (앞 칸을 먼저 채우세요)', review: '확인 필요', reviewTitle: '확인 필요', reviewIncomplete: "{row}번째 줄 '{name}'에 아직 비어 있는 칸: {cols}",
+    reviewChanged: "{row}번째 줄: 고른 항목이 바뀌었어요. '{seen}' → '{now}'", reviewGone: "{row}번째 줄: '{seen}'이(가) 없어졌어요. 다시 골라 주세요.", confirm: '이대로 확인', clearPick: '선택 지우기',
     suggestHelp: "게임 특성에서 '있음'을 고른 요소예요. 누르면 시스템으로 추가돼요.", full: '더 추가할 수 없습니다.',
     myProjects: '내 게임 기획', newTitle: '게임 이름', create: '만들기', rename: '이름 바꾸기', del: '삭제', cancel: '취소', save: '저장',
     delConfirm: "'{title}' 기획을 삭제할까요? 되돌릴 수 없습니다.", noProjects: '아직 기획이 없습니다. 게임 이름을 넣고 만들어 보세요.', updated: '{t} 수정',
@@ -22,8 +22,8 @@ window.I18N = {
   },
   ja: {
     print: '印刷', printHelp: '企画書だけを印刷します。印刷画面で PDF として保存することもできます。', exportMdHelp: '企画書を Markdown ファイルでダウンロードします。',
-    pick: '選択', nothingToPick: '選べる項目がありません (前の項目を先に埋めてください)', review: '要確認', reviewTitle: '要確認: 選んだ項目が変わりました',
-    reviewChanged: '{row} 行目: 「{seen}」→「{now}」', reviewGone: '{row} 行目: 「{seen}」がなくなりました。選び直してください。', confirm: 'このまま確認', clearPick: '選択を外す',
+    pick: '選択', nothingToPick: '選べる項目がありません (前の項目を先に埋めてください)', review: '要確認', reviewTitle: '要確認', reviewIncomplete: '{row} 行目「{name}」の未入力: {cols}',
+    reviewChanged: '{row} 行目: 選んだ項目が変わりました。「{seen}」→「{now}」', reviewGone: '{row} 行目: 「{seen}」がなくなりました。選び直してください。', confirm: 'このまま確認', clearPick: '選択を外す',
     suggestHelp: 'ゲームの特徴で「あり」を選んだ要素です。押すとシステムとして追加されます。', full: 'これ以上追加できません。',
     myProjects: 'ゲーム企画', newTitle: 'ゲーム名', create: '作成', rename: '名前を変更', del: '削除', cancel: 'キャンセル', save: '保存',
     delConfirm: '「{title}」を削除しますか？元に戻せません。', noProjects: 'まだ企画がありません。ゲーム名を入れて作成してください。', updated: '{t} 更新',
@@ -42,8 +42,8 @@ window.I18N = {
   },
   en: {
     print: 'Print', printHelp: 'Prints the document only. The print dialog can also save it as PDF.', exportMdHelp: 'Downloads the document as a Markdown file.',
-    pick: 'Pick one', nothingToPick: 'Nothing to pick (fill in the earlier card first)', review: 'Needs review', reviewTitle: 'Needs review: a picked item changed',
-    reviewChanged: 'Row {row}: "{seen}" → "{now}"', reviewGone: 'Row {row}: "{seen}" is gone. Pick again.', confirm: 'Keep it', clearPick: 'Clear the pick',
+    pick: 'Pick one', nothingToPick: 'Nothing to pick (fill in the earlier card first)', review: 'Needs review', reviewTitle: 'Needs review', reviewIncomplete: 'Row {row} "{name}" still needs: {cols}',
+    reviewChanged: 'Row {row}: the picked item changed. "{seen}" → "{now}"', reviewGone: 'Row {row}: "{seen}" is gone. Pick again.', confirm: 'Keep it', clearPick: 'Clear the pick',
     suggestHelp: 'Things you answered "yes" to in the game traits. Click one to add it as a system.', full: "Can't add more.",
     myProjects: 'Your game designs', newTitle: 'Game name', create: 'Create', rename: 'Rename', del: 'Delete', cancel: 'Cancel', save: 'Save',
     delConfirm: 'Delete "{title}"? This cannot be undone.', noProjects: 'No designs yet. Enter a game name and create one.', updated: 'Changed {t}',

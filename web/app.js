@@ -54,7 +54,7 @@ const STEPS = window.RAIL.steps;
 const CARDS = STEPS.flatMap((s) => s.cards.map((c) => ({ ...c, step: s })));
 const cardById = (id) => CARDS.find((c) => c.id === id);
 const values = (cardId) => cur.data.values?.[cardId] || {};
-const { column, refChoices, stale } = window.GddLogic;
+const { column, refChoices, stale, incomplete } = window.GddLogic;
 const cardStatus = (c) => window.GddLogic.status(c, cur.data.values);
 const cardDone = (c) => cardStatus(c) === 'done';
 
@@ -213,11 +213,24 @@ function cellHtml(f, col, cell, i) {
     ${choices.map((ch) => `<option value="${ch.i}"${ch.i === on ? ' selected' : ''}>${esc(ch.text)}</option>`).join('')}</select>`;
 }
 
-// Picks whose item changed since they were made, each with a button to accept the item as it is now.
+// What needs review: half-filled rows, and picks whose item changed since they were made (each with
+// a button to accept the item as it is now).
 function reviewHtml(c) {
   const list = stale(c, cur.data.values);
-  if (!list.length) return '';
+  const half = incomplete(c, cur.data.values);
+  if (!list.length && !half.length) return '';
+  const rowName = (h) => {
+    const f = c.fields.find((x) => x.id === h.field);
+    const first = f.columns.map(column)[0];
+    const cell = values(c.id)[h.field][h.row]?.[first.id];
+    return first.ref ? window.GddLogic.refNow(cur.data.values, first.ref, cell) : String(cell ?? '').trim();
+  };
+  const colNames = (h) => {
+    const cols = c.fields.find((x) => x.id === h.field).columns.map(column);
+    return h.missing.map((id) => L(cols.find((x) => x.id === id).label)).join(', ');
+  };
   return `<div class="notice warn review" role="alert"><strong>${esc(tr('reviewTitle'))}</strong>
+    ${half.map((h) => `<div class="review-row"><span>${esc(tr('reviewIncomplete', { row: h.row + 1, name: rowName(h) || '—', cols: colNames(h) }))}</span></div>`).join('')}
     ${list.map((s) => `<div class="review-row"><span>${esc(tr(s.now ? 'reviewChanged' : 'reviewGone', { row: s.row + 1, seen: s.seen, now: s.now }))}</span>
       <button class="btn btn-sm" type="button" data-act="confirmRef" data-f="${esc(s.field)}" data-i="${s.row}" data-c="${esc(s.col)}">${esc(tr(s.now ? 'confirm' : 'clearPick'))}</button></div>`).join('')}
   </div>`;
@@ -324,8 +337,8 @@ function onInput(el) {
   scheduleSave();
   renderSteps();
   renderPreview();
-  // A pick changes the review notice and the suggestions, which are drawn with the card.
-  if (el.tagName === 'SELECT' || el.matches('[data-c="name"]')) refreshNotices();
+  // A cell of a row changes the review notice and the suggestions, which are drawn with the card.
+  if (el.dataset.c) refreshNotices();
 }
 
 function refreshNotices() {

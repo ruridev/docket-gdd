@@ -4,6 +4,7 @@
 // A column with `ref` picks an item from another field: the cell keeps { i, seen }, the index
 // and the item's text when it was picked. When the text at that index is no longer `seen`
 // (edited, removed or moved), the card needs review until the user confirms or picks again.
+// A row with some columns filled and others not also needs review.
 'use strict';
 (function (root) {
   const filled = (s) => String(s ?? '').trim() !== '';
@@ -62,11 +63,31 @@
     return out;
   }
 
-  /** 'review' when a pick went stale, else 'done' when every required field is answered, else 'empty'. */
+  /** Rows started but not finished: [{ field, row, missing: [column ids] }]. Empty rows are left out. */
+  function incomplete(card, values) {
+    const out = [];
+    for (const f of card.fields) {
+      if (f.type !== 'rows') continue;
+      const cols = f.columns.map(column);
+      (values?.[card.id]?.[f.id] || []).forEach((r, row) => {
+        const missing = cols.filter((c) => !cellFilled(c, r?.[c.id])).map((c) => c.id);
+        if (missing.length && missing.length < cols.length) out.push({ field: f.id, row, missing });
+      });
+    }
+    return out;
+  }
+
+  /**
+   * 'review' when a pick went stale, or when the card would be done but a row is half filled;
+   * else 'done' when every required field is answered, else 'empty'. (A first row still being
+   * typed stays 'empty' rather than flagged.)
+   */
   function status(card, values) {
     if (stale(card, values).length) return 'review';
     const v = values?.[card.id] || {};
-    return card.fields.every((f) => !f.required || isFilled(f, v[f.id], values)) ? 'done' : 'empty';
+    const done = card.fields.every((f) => !f.required || isFilled(f, v[f.id], values));
+    if (!done) return 'empty';
+    return incomplete(card, values).length ? 'review' : 'done';
   }
 
   // ---------- the document ----------
@@ -138,5 +159,5 @@
     return out.join('\n') + '\n';
   }
 
-  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, status, doc, markdown };
+  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, doc, markdown };
 })(globalThis);
