@@ -1,0 +1,63 @@
+// Card status: done, empty, and review when a picked item changes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import '../web/logic.js';
+
+const { status, stale, isFilled, refChoices } = globalThis.GddLogic;
+
+const FUN = { card: 'fun', field: 'items' };
+const systems = {
+  id: 'systems',
+  fields: [{ id: 'rows', type: 'rows', required: true, columns: [['name', 'Name'], ['fun', 'Fun', { ref: FUN }]] }],
+};
+const links = {
+  id: 'links',
+  fields: [{
+    id: 'rows', type: 'rows', required: true, optionalBelow: 2,
+    columns: [['from', 'From', { ref: { card: 'systems', field: 'rows', col: 'name' } }], ['to', 'To', { ref: { card: 'systems', field: 'rows', col: 'name' } }]],
+  }],
+};
+const pick = (values, ref, i) => ({ i, seen: refChoices(values, ref).find((c) => c.i === i).text });
+
+test('choices leave out blank items but keep their index', () => {
+  assert.deepEqual(refChoices({ fun: { items: ['Explore', ' ', ' Race '] } }, FUN), [{ i: 0, text: 'Explore' }, { i: 2, text: 'Race' }]);
+});
+
+test('a row is filled once every column has a value or a pick', () => {
+  const values = { fun: { items: ['Explore'] }, systems: { rows: [{ name: 'Map' }] } };
+  assert.equal(status(systems, values), 'empty');
+  values.systems.rows[0].fun = pick(values, FUN, 0);
+  assert.equal(status(systems, values), 'done');
+});
+
+test('editing, removing or moving the picked item asks for review, and confirming clears it', () => {
+  const values = { fun: { items: ['Explore', 'Race'] }, systems: { rows: [{ name: 'Map', fun: { i: 0, seen: 'Explore' } }] } };
+  values.fun.items[0] = 'Explore alleys';
+  assert.equal(status(systems, values), 'review');
+  assert.deepEqual(stale(systems, values), [{ field: 'rows', row: 0, col: 'fun', seen: 'Explore', now: 'Explore alleys' }]);
+  values.systems.rows[0].fun.seen = 'Explore alleys'; // the user confirms
+  assert.equal(status(systems, values), 'done');
+
+  values.fun.items = ['Race', 'Explore alleys']; // moved
+  assert.equal(status(systems, values), 'review');
+  values.fun.items = ['']; // removed
+  assert.equal(stale(systems, values)[0].now, '');
+});
+
+test('links are not required until there are two systems', () => {
+  const values = { systems: { rows: [{ name: 'Map' }] } };
+  assert.equal(status(links, values), 'done');
+  values.systems.rows.push({ name: 'Shop' });
+  assert.equal(status(links, values), 'empty');
+  const ref = links.fields[0].columns[0][2].ref;
+  values.links = { rows: [{ from: pick(values, ref, 0), to: pick(values, ref, 1) }] };
+  assert.equal(status(links, values), 'done');
+  values.systems.rows[1].name = 'Garage'; // a renamed system
+  assert.equal(status(links, values), 'review');
+});
+
+test('plain fields keep their rules', () => {
+  assert.ok(isFilled({ type: 'yesno' }, false));
+  assert.ok(!isFilled({ type: 'list', min: 1 }, [' ']));
+  assert.ok(isFilled({ type: 'multi' }, ['pc']));
+});

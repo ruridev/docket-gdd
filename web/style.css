@@ -158,6 +158,14 @@ a.icon-btn { color: var(--muted); }
 .card-btn .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mark { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border); display: inline-flex; align-items: center; justify-content: center; }
 .mark.done { border-color: var(--ok); background: var(--ok); color: var(--panel); }
+.mark.review { border-color: var(--warn); background: var(--warn); color: var(--panel); font-size: 11px; font-weight: 700; line-height: 1; }
+.notice { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 13px; }
+.notice.warn { border-color: var(--warn); }
+.notice.warn strong { color: var(--warn); }
+.review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+.suggest { display: flex; flex-direction: column; gap: 6px; }
+select.in { padding: 0 6px; }
+.doc-warn { color: var(--warn); }
 
 /* card form */
 .card-form, .projects { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }

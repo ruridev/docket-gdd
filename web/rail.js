@@ -2,8 +2,9 @@
 // app.js falls back to it. Field types:
 //   text: one line          list: one line per item (min..max)     one: pick one option
 //   multi: pick any options  rows: repeated rows of short columns   yesno: yes or no
-// A field may have a hint: one line shown under its label.
-// A card is done when every required field has an answer (rules in app.js, isFilled()).
+// A field may have a hint: one line shown under its label. A rows column may have { ref }: it
+// picks an item of another card's field instead of taking text (see logic.js).
+// A card's status (done, empty, needs review) comes from logic.js.
 window.RAIL = {
   steps: [
     {
@@ -74,6 +75,75 @@ window.RAIL = {
         },
       ],
     },
-    { id: 'systems', title: { ko: '핵심 시스템' }, soon: true, cards: [] },
+    {
+      id: 'systems',
+      title: { ko: '핵심 시스템' },
+      cards: [
+        {
+          id: 'loop',
+          title: { ko: '핵심 루프' },
+          question: { ko: '플레이어는 무엇을 하고, 무엇을 얻고, 어떻게 달라져서, 왜 다시 하나요?' },
+          help: { ko: '게임을 계속 돌아가게 하는 반복이에요. 네 칸이 한 바퀴로 이어지면 좋아요. 1단계의 핵심 재미가 "하는 것"이나 "다시 하는 이유"에 들어가 있는지 살펴보세요.' },
+          example: { ko: '하는 것: 골목을 누비며 편지를 배달한다 · 얻는 것: 배달 수입과 새 지도 조각 · 달라지는 것: 더 빠른 이동 수단, 더 넓은 구역 · 다시 하는 이유: 새 구역에 더 먼 배달이 기다린다' },
+          fields: [
+            { id: 'act', type: 'text', required: true, label: { ko: '하는 것' }, placeholder: { ko: '플레이어가 직접 하는 행동' } },
+            { id: 'gain', type: 'text', required: true, label: { ko: '얻는 것' }, placeholder: { ko: '행동의 결과로 받는 보상' } },
+            { id: 'change', type: 'text', required: true, label: { ko: '달라지는 것' }, placeholder: { ko: '보상으로 무엇이 강해지거나 넓어지나요?' } },
+            { id: 'again', type: 'text', required: true, label: { ko: '다시 하는 이유' }, placeholder: { ko: '왜 한 번 더 하고 싶어지나요?' } },
+          ],
+        },
+        {
+          id: 'goal',
+          title: { ko: '목표와 끝' },
+          question: { ko: '플레이어는 무엇을 목표로 하고, 게임은 어떻게 끝나나요?' },
+          help: { ko: '목표가 분명하면 플레이어가 지금 무엇을 해야 할지 알아요. 끝이 없는 게임이라면 계속 하게 만드는 목표를 적어 보세요. 실패가 없는 게임도 있어서 실패는 비워 둬도 돼요.' },
+          example: { ko: '목표: 도시의 모든 구역에 우편길을 다시 잇는다 · 실패하면: 시간 안에 배달하지 못한 의뢰만 다시 한다 · 전체 시간: 10–40시간' },
+          fields: [
+            { id: 'goal', type: 'text', required: true, label: { ko: '플레이어의 목표' }, placeholder: { ko: '무엇을 이루려고 플레이하나요?' } },
+            { id: 'fail', type: 'text', label: { ko: '실패하면 (선택)' }, placeholder: { ko: '실패하면 무엇을 잃거나 다시 하나요?' } },
+            {
+              id: 'length', type: 'one', required: true, label: { ko: '엔딩까지 걸리는 전체 시간' },
+              hint: { ko: '처음 시작해서 엔딩을 볼 때까지 대략 몇 시간인가요?' },
+              options: [['h1', { ko: '1시간 이하' }], ['h10', { ko: '1–10시간' }], ['h40', { ko: '10–40시간' }], ['more', { ko: '40시간 이상' }], ['endless', { ko: '끝이 없음' }]],
+            },
+          ],
+        },
+        {
+          id: 'systems',
+          title: { ko: '시스템 목록' },
+          question: { ko: '이 게임은 어떤 시스템들로 이루어지나요?' },
+          help: { ko: '시스템은 플레이어가 다루는 규칙 묶음이에요(전투, 상점, 배달 의뢰처럼). 시스템마다 하는 일을 적고, 1단계의 핵심 재미 중 무엇을 돕는지 골라 보세요. 어떤 재미도 돕지 않는다면 정말 필요한지 다시 생각해 볼 때예요.' },
+          example: { ko: '배달 의뢰 · 하는 일: 목적지와 제한 시간이 있는 의뢰를 준다 · 돕는 재미: 배달 시간을 줄인다' },
+          // Buttons for the traits answered "yes" in step 1; a click adds a row with that name.
+          suggest: {
+            field: 'rows', col: 'name', card: 'traits',
+            names: { combat: { ko: '전투' }, growth: { ko: '성장' }, quest: { ko: '퀘스트' }, story: { ko: '스토리 진행' }, economy: { ko: '경제' }, multiplayer: { ko: '멀티플레이' }, creation: { ko: '창작·공유' }, achievements: { ko: '도전과제' } },
+          },
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 8,
+              columns: [['name', { ko: '시스템' }], ['rule', { ko: '하는 일' }], ['fun', { ko: '돕는 재미' }, { ref: { card: 'fun', field: 'items' } }]],
+            },
+          ],
+        },
+        {
+          id: 'links',
+          title: { ko: '시스템 관계' },
+          question: { ko: '시스템끼리 무엇을 주고받나요?' },
+          help: { ko: '한 시스템이 만든 것(돈, 아이템, 경험치…)이 다른 시스템에서 쓰이면 시스템들이 맞물려 돌아가요. 아무것도 주고받지 않는 시스템은 따로 노는 느낌을 줘요. 시스템이 두 개 이상이면 관계를 하나 이상 적어 보세요.' },
+          example: { ko: '배달 의뢰 → 배달 수입 → 업그레이드 상점' },
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 12, optionalBelow: 2,
+              columns: [
+                ['from', { ko: '주는 시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }],
+                ['gives', { ko: '주는 것' }],
+                ['to', { ko: '받는 시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }],
+              ],
+            },
+          ],
+        },
+      ],
+    },
   ],
 };

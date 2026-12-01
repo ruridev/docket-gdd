@@ -54,21 +54,9 @@ const STEPS = window.RAIL.steps;
 const CARDS = STEPS.flatMap((s) => s.cards.map((c) => ({ ...c, step: s })));
 const cardById = (id) => CARDS.find((c) => c.id === id);
 const values = (cardId) => cur.data.values?.[cardId] || {};
-const filled = (s) => String(s ?? '').trim() !== '';
-
-/** Whether a field has an answer, by type (see rail.js). */
-function isFilled(f, v) {
-  switch (f.type) {
-    case 'text': return filled(v);
-    case 'list': return (v || []).filter(filled).length >= (f.min || 1);
-    case 'multi': return (v || []).length > 0;
-    case 'one': return filled(v);
-    case 'yesno': return v === true || v === false;
-    case 'rows': return (v || []).some((r) => f.columns.every(([c]) => filled(r?.[c])));
-    default: return false;
-  }
-}
-const cardDone = (c) => c.fields.every((f) => !f.required || isFilled(f, values(c.id)[f.id]));
+const { filled, column, refChoices, stale } = window.GddLogic;
+const cardStatus = (c) => window.GddLogic.status(c, cur.data.values);
+const cardDone = (c) => cardStatus(c) === 'done';
 
 // ---------- saving ----------
 // Each change saves the whole project half a second later; a change made while saving saves again after it.
@@ -148,9 +136,9 @@ function renderSteps() {
     return `<section class="step${s.soon ? ' soon' : ''}">
       <h3 class="step-head"><span>${i + 1}. ${esc(L(s.title))}</span><span class="step-n">${s.soon ? esc(tr('soon')) : esc(tr('progress', { n: done, total: s.cards.length }))}</span></h3>
       ${s.cards.map((c) => {
-        const ok = cardDone(c);
+        const st = cardStatus(c);
         return `<button type="button" class="card-btn${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"${ui.card === c.id ? ' aria-current="step"' : ''}>
-          <span class="mark${ok ? ' done' : ''}" title="${esc(tr(ok ? 'done' : 'empty'))}">${ok ? check : ''}</span><span class="nm">${esc(L(c.title))}</span></button>`;
+          <span class="mark ${st}" title="${esc(tr(st))}">${st === 'done' ? check : st === 'review' ? '!' : ''}</span><span class="nm">${esc(L(c.title))}</span></button>`;
       }).join('')}
     </section>`;
   }).join('');
@@ -160,18 +148,19 @@ function renderWork() {
   if (!cur) return renderProjects();
   const c = cardById(ui.card);
   const v = values(c.id);
-  const inStep = c.step.cards;
-  const i = inStep.indexOf(inStep.find((x) => x.id === c.id));
-  const next = inStep[i + 1];
+  const i = CARDS.findIndex((x) => x.id === c.id);
+  const next = CARDS[i + 1];
   $('#work').innerHTML = `<div class="card-form" data-cardform="${esc(c.id)}">
     <div class="card-top"><span class="muted small">${esc(L(c.step.title))} · ${esc(L(c.title))}</span><span class="muted small" id="saveState" role="status">${save.state ? esc(tr(save.state)) : ''}</span></div>
     <h1 class="question">${esc(L(c.question))}</h1>
     <p class="help">${esc(L(c.help))}</p>
     <div class="example"><span class="example-l">${esc(tr('example'))}</span><p>${esc(L(c.example))}</p></div>
+    ${reviewHtml(c)}
+    ${suggestHtml(c)}
     ${c.fields.map((f) => fieldHtml(f, v[f.id])).join('')}
     <label class="memo"><span>${esc(tr('memo'))}</span><textarea data-memo rows="3" maxlength="4000" placeholder="${esc(tr('memoHint'))}">${esc(cur.data.memos[c.id] || '')}</textarea></label>
     <div class="card-nav">
-      <button class="btn" type="button" data-card="${esc(inStep[i - 1]?.id || '')}"${i === 0 ? ' disabled' : ''}>${esc(tr('prev'))}</button>
+      <button class="btn" type="button" data-card="${esc(CARDS[i - 1]?.id || '')}"${i === 0 ? ' disabled' : ''}>${esc(tr('prev'))}</button>
       ${next ? `<button class="btn btn-primary" type="button" data-card="${esc(next.id)}">${esc(tr('next'))}</button>` : `<span class="muted small">${esc(tr('nextSoon'))}</span>`}
     </div>
   </div>`;
@@ -206,12 +195,44 @@ function fieldHtml(f, v) {
       const rows = (v?.length ? v : [{}]).slice(0, f.max);
       return `<div class="f">${label}<div class="rows">
         <div class="row-cells row-head" aria-hidden="true">${f.columns.map(([, l]) => `<span>${esc(L(l))}</span>`).join('')}<span></span></div>
-        ${rows.map((r, i) => `<div class="row-cells">${f.columns.map(([c, l]) => `<input class="in" data-f="${esc(f.id)}" data-i="${i}" data-c="${esc(c)}" maxlength="400" value="${esc(r?.[c] || '')}" aria-label="${esc(`${L(l)} ${i + 1}`)}">`).join('')}
+        ${rows.map((r, i) => `<div class="row-cells">${f.columns.map(column).map((col) => cellHtml(f, col, r?.[col.id], i)).join('')}
           ${rows.length > (f.min || 1) ? `<button class="icon-btn" type="button" data-act="delItem" data-f="${esc(f.id)}" data-i="${i}" aria-label="${esc(tr('remove'))}" title="${esc(tr('remove'))}">${delIcon}</button>` : '<span></span>'}</div>`).join('')}
         </div>${rows.length < f.max ? `<div><button class="btn btn-sm" type="button" data-act="addItem" data-f="${esc(f.id)}">${esc(tr('add'))}</button></div>` : ''}</div>`;
     }
     default: return '';
   }
+}
+
+// A text cell, or for a ref column a list of the other card's items.
+function cellHtml(f, col, cell, i) {
+  const attrs = `data-f="${esc(f.id)}" data-i="${i}" data-c="${esc(col.id)}" aria-label="${esc(`${L(col.label)} ${i + 1}`)}"`;
+  if (!col.ref) return `<input class="in" ${attrs} maxlength="400" value="${esc(cell || '')}">`;
+  const choices = refChoices(cur.data.values, col.ref);
+  const on = Number.isInteger(cell?.i) ? cell.i : -1;
+  return `<select class="in" ${attrs}><option value="">${esc(tr(choices.length ? 'pick' : 'nothingToPick'))}</option>
+    ${choices.map((ch) => `<option value="${ch.i}"${ch.i === on ? ' selected' : ''}>${esc(ch.text)}</option>`).join('')}</select>`;
+}
+
+// Picks whose item changed since they were made, each with a button to accept the item as it is now.
+function reviewHtml(c) {
+  const list = stale(c, cur.data.values);
+  if (!list.length) return '';
+  return `<div class="notice warn review" role="alert"><strong>${esc(tr('reviewTitle'))}</strong>
+    ${list.map((s) => `<div class="review-row"><span>${esc(tr(s.now ? 'reviewChanged' : 'reviewGone', { row: s.row + 1, seen: s.seen, now: s.now }))}</span>
+      <button class="btn btn-sm" type="button" data-act="confirmRef" data-f="${esc(s.field)}" data-i="${s.row}" data-c="${esc(s.col)}">${esc(tr(s.now ? 'confirm' : 'clearPick'))}</button></div>`).join('')}
+  </div>`;
+}
+
+// Buttons for the step 1 traits answered "yes" that have no row of that name yet.
+function suggestHtml(c) {
+  const sg = c.suggest;
+  if (!sg) return '';
+  const traits = values(sg.card);
+  const have = new Set((values(c.id)[sg.field] || []).map((r) => String(r?.[sg.col] ?? '').trim()));
+  const names = Object.entries(sg.names).filter(([id, n]) => traits[id] === true && !have.has(L(n)));
+  if (!names.length) return '';
+  return `<div class="suggest"><span class="muted small">${esc(tr('suggestHelp'))}</span><div class="chips">
+    ${names.map(([id, n]) => `<button class="chip" type="button" data-act="suggest" data-name="${esc(L(n))}">+ ${esc(L(n))}</button>`).join('')}</div></div>`;
 }
 
 function renderProjects() {
@@ -236,8 +257,15 @@ function answerHtml(f, v) {
     case 'one': { const o = f.options.find(([id]) => id === v); return o ? `<p><b>${esc(L(f.label))}</b>: ${esc(L(o[1]))}</p>` : ''; }
     case 'yesno': return v === true || v === false ? `<li>${esc(L(f.label))}: ${esc(tr(v ? 'yes' : 'no'))}</li>` : '';
     case 'rows': {
-      const rs = (v || []).filter((r) => f.columns.some(([c]) => filled(r?.[c])));
-      return rs.length ? `<ul>${rs.map((r) => `<li><b>${esc(r[f.columns[0][0]] || '—')}</b>${f.columns.slice(1).filter(([c]) => filled(r[c])).map(([c, l]) => ` · ${esc(L(l))}: ${esc(r[c])}`).join('')}</li>`).join('')}</ul>` : '';
+      const cols = f.columns.map(column);
+      const text = (col, cell) => {
+        if (!col.ref) return filled(cell) ? esc(cell) : '';
+        if (!Number.isInteger(cell?.i)) return '';
+        const now = window.GddLogic.refNow(cur.data.values, col.ref, cell);
+        return now === cell.seen ? esc(now) : `${esc(now || cell.seen)} <span class="doc-warn">(${esc(tr('review'))})</span>`;
+      };
+      const rs = (v || []).map((r) => cols.map((col) => text(col, r?.[col.id]))).filter((cells) => cells.some(Boolean));
+      return rs.length ? `<ul>${rs.map((cells) => `<li><b>${cells[0] || '—'}</b>${cols.slice(1).map((col, k) => (cells[k + 1] ? ` · ${esc(L(col.label))}: ${cells[k + 1]}` : '')).join('')}</li>`).join('')}</ul>` : '';
     }
     default: return '';
   }
@@ -248,7 +276,7 @@ function renderPreview() {
     $('#preview').innerHTML = `<h2 class="pane-title">${esc(tr('preview'))}</h2><p class="muted small">${esc(tr('previewEmpty'))}</p>`;
     return;
   }
-  const doc = STEPS.filter((s) => !s.soon).map((s, i) => `<h2>${i + 1}. ${esc(L(s.title))}</h2>${s.cards.map((c) => {
+  const doc = STEPS.filter((s) => s.cards.length).map((s, i) => `<h2>${i + 1}. ${esc(L(s.title))}</h2>${s.cards.map((c) => {
     const v = values(c.id);
     const parts = c.fields.map((f) => answerHtml(f, v[f.id])).join('');
     const body = c.fields.every((f) => f.type === 'yesno') && parts ? `<ul>${parts}</ul>` : parts;
@@ -270,7 +298,16 @@ function onInput(el) {
     const i = Number(el.dataset.i);
     if (f.type === 'text') v[f.id] = el.value;
     else if (f.type === 'list') { v[f.id] = [...(v[f.id] || [''])]; v[f.id][i] = el.value; }
-    else if (f.type === 'rows') { v[f.id] = (v[f.id] || [{}]).map((r) => ({ ...r })); v[f.id][i] = { ...v[f.id][i], [el.dataset.c]: el.value }; }
+    else if (f.type === 'rows') {
+      const col = f.columns.map(column).find((x) => x.id === el.dataset.c);
+      let cell = el.value;
+      if (col.ref) {
+        const ch = refChoices(cur.data.values, col.ref).find((x) => x.i === Number(el.value));
+        cell = ch ? { i: ch.i, seen: ch.text } : null;
+      }
+      v[f.id] = (v[f.id] || [{}]).map((r) => ({ ...r }));
+      v[f.id][i] = { ...v[f.id][i], [col.id]: cell };
+    }
     else if (f.type === 'one') v[f.id] = el.dataset.v;
     else if (f.type === 'yesno') v[f.id] = el.dataset.v === 'true';
     else if (f.type === 'multi') {
@@ -282,6 +319,43 @@ function onInput(el) {
   scheduleSave();
   renderSteps();
   renderPreview();
+  // A pick changes the review notice and the suggestions, which are drawn with the card.
+  if (el.tagName === 'SELECT' || el.matches('[data-c="name"]')) refreshNotices();
+}
+
+function refreshNotices() {
+  const c = cardById(ui.card);
+  const form = $('#work .card-form');
+  form.querySelector('.review')?.remove();
+  form.querySelector('.suggest')?.remove();
+  form.querySelector('.example').insertAdjacentHTML('afterend', reviewHtml(c) + suggestHtml(c));
+}
+
+// Accept the picked item as it is now, or clear a pick whose item is gone.
+function confirmRef(fid, i, cid) {
+  const c = cardById(ui.card);
+  const f = c.fields.find((x) => x.id === fid);
+  const col = f.columns.map(column).find((x) => x.id === cid);
+  const row = cur.data.values[c.id][fid][i];
+  const now = window.GddLogic.refNow(cur.data.values, col.ref, row[cid]);
+  row[cid] = now ? { i: row[cid].i, seen: now } : null;
+  scheduleSave();
+  render();
+}
+
+// Add a row named after a trait, filling the first empty row if there is one.
+function addSuggested(name) {
+  const c = cardById(ui.card);
+  const { field, col } = c.suggest;
+  const v = (cur.data.values[c.id] ||= {});
+  const rows = (v[field]?.length ? v[field] : [{}]).map((r) => ({ ...r }));
+  const empty = rows.findIndex((r) => Object.values(r).every((x) => x == null || x === ''));
+  if (empty >= 0) rows[empty][col] = name;
+  else if (rows.length < c.fields.find((x) => x.id === field).max) rows.push({ [col]: name });
+  else return toast(tr('full'));
+  v[field] = rows;
+  scheduleSave();
+  render();
 }
 
 function changeItems(fid, i) {
@@ -386,6 +460,8 @@ document.addEventListener('click', async (e) => {
     case 'home': return closeProject();
     case 'addItem': return changeItems(d.f);
     case 'delItem': return changeItems(d.f, Number(d.i));
+    case 'confirmRef': return confirmRef(d.f, Number(d.i), d.c);
+    case 'suggest': return addSuggested(d.name);
     case 'confirmDel': {
       const r = await api(`/api/projects/${modal.id}`, { method: 'DELETE' });
       if (!r.ok) return toast(tr('failed'));
