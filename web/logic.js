@@ -199,10 +199,10 @@
       c.ref ? (picked(r?.[c.id]) ? refNow(values, c.ref, r[c.id]) || r[c.id].seen : '') : String(r?.[c.id] ?? '')])));
   }
 
-  /** Every card with its fields (type, label, options, columns, where picks come from) and values. */
-  function aiCards(steps, values, L) {
+  /** Every card with its fields (type, label, options, columns, where picks come from), values and memo. */
+  function aiCards(steps, values, L, memos = {}) {
     return steps.flatMap((s) => s.cards.map((c) => ({
-      id: c.id, step: L(s.title), title: L(c.title), question: L(c.question),
+      id: c.id, step: L(s.title), title: L(c.title), question: L(c.question), memo: String(memos?.[c.id] ?? ''),
       fields: c.fields.map((f) => ({
         id: f.id, type: f.type,
         ...(f.label && { label: L(f.label) }),
@@ -220,6 +220,7 @@
   // One line of text as the page allows it (MAX_LINE characters). Longer AI text is refused, not cut,
   // so a fix never drops the end of an answer.
   const MAX_LINE = 1000;
+  const MAX_MEMO = 4000; // as the memo box allows
   const line = (v) => (typeof v === 'string' && v.trim().length <= MAX_LINE ? v.trim() : undefined);
   const lines = (list) => (list.every((x) => x !== undefined) ? list : undefined);
 
@@ -243,16 +244,61 @@
   }
 
   /**
-   * Applies the AI's edits [{ card, field, value: JSON text }] to a copy of values. Returns
-   * { values, changed: [{ card, field }], rejected }. In changed rows, a pick given as text becomes
-   * { i, seen } against the edited values; text that matches no item leaves the cell empty.
+   * Picks remember their item by position, so when the items of src ({ card, field }) are added,
+   * removed or reordered between before and after, the picks of them in other fields move (in
+   * after) to where their item is now, matched by text. Only picks that were up to date in before
+   * move; one whose item is gone stays and needs review. skip: fields not to touch. Returns the
+   * fields it changed: [{ card, field }].
    */
-  function applyEdits(steps, values, edits) {
+  function followPicks(steps, before, after, src, skip = []) {
+    const moved = [];
+    const of = (ref) => ref?.card === src.card && ref?.field === src.field;
+    const follow = (ref, p) => {
+      if (!picked(p) || refNow(before, ref, p) !== p.seen || refNow(after, ref, p) === p.seen) return p;
+      const to = refChoices(after, ref).find((c) => c.text === p.seen);
+      return to ? { i: to.i, seen: p.seen } : p;
+    };
+    for (const c of steps.flatMap((s) => s.cards)) {
+      for (const f of c.fields) {
+        if (skip.some((x) => x.card === c.id && x.field === f.id)) continue;
+        const v = after[c.id]?.[f.id];
+        if (!Array.isArray(v)) continue;
+        let n = 0;
+        const step = (ref, p) => { const q = follow(ref, p); if (q !== p) n += 1; return q; };
+        if (f.type === 'wire' && of(f.ref)) v.forEach((fr) => { if (fr) fr.screen = step(f.ref, fr.screen); });
+        if (f.type === 'rows') {
+          for (const col of f.columns.map(column).filter((x) => of(x.ref))) v.forEach((r) => { if (r) r[col.id] = step(col.ref, r[col.id]); });
+        }
+        if (n) moved.push({ card: c.id, field: f.id });
+      }
+    }
+    return moved;
+  }
+
+  /**
+   * Applies the AI's edits [{ card, field, value: JSON text }] to copies of values and memos. Field
+   * "memo" is the card's memo. Returns { values, memos, changed: [{ card, field }], moved, rejected }.
+   * In changed rows, a pick given as text becomes { i, seen } against the edited values; text that
+   * matches no item leaves the cell empty. moved: other fields whose picks followed their item
+   * (followPicks), since the edits moved it.
+   */
+  function applyEdits(steps, values, edits, memos = {}) {
     const out = JSON.parse(JSON.stringify(values || {}));
+    const outMemos = { ...memos };
     const cards = Object.fromEntries(steps.flatMap((s) => s.cards).map((c) => [c.id, c]));
     const changed = [];
+    const mark = (card, field) => { if (!changed.some((c) => c.card === card && c.field === field)) changed.push({ card, field }); };
     let rejected = 0;
     for (const e of edits || []) {
+      if (e?.field === 'memo' && cards[e.card]) {
+        let m;
+        try { m = JSON.parse(e.value); } catch { /* plain text */ }
+        if (typeof m !== 'string') m = e.value;
+        if (typeof m !== 'string' || m.length > MAX_MEMO) { rejected += 1; continue; }
+        outMemos[e.card] = m.trim();
+        mark(e.card, 'memo');
+        continue;
+      }
       const f = cards[e?.card]?.fields.find((x) => x.id === e.field);
       let v;
       try { v = JSON.parse(e.value); } catch { /* not json */ }
@@ -261,11 +307,11 @@
       const val = f ? coerce(f, v) : undefined;
       if (val === undefined) { rejected += 1; continue; }
       (out[e.card] ||= {})[f.id] = val;
-      if (!changed.some((c) => c.card === e.card && c.field === f.id)) changed.push({ card: e.card, field: f.id });
+      mark(e.card, f.id);
     }
     for (const { card, field } of changed) {
       const f = cards[card].fields.find((x) => x.id === field);
-      if (f.type !== 'rows') continue;
+      if (f?.type !== 'rows') continue;
       for (const c of f.columns.map(column).filter((x) => x.ref)) {
         for (const r of out[card][field]) {
           const ch = refChoices(out, c.ref).find((x) => x.text === r[c.id]);
@@ -273,7 +319,13 @@
         }
       }
     }
-    return { values: out, changed, rejected };
+    const moved = [];
+    for (const src of changed.filter(({ card, field }) => cards[card].fields.find((x) => x.id === field)?.type === 'rows')) {
+      for (const m of followPicks(steps, values || {}, out, src, changed)) {
+        if (!moved.some((x) => x.card === m.card && x.field === m.field)) moved.push(m);
+      }
+    }
+    return { values: out, memos: outMemos, changed, moved, rejected };
   }
 
   // ---------- the document ----------
@@ -372,6 +424,6 @@
 
   root.GddLogic = {
     activeSteps, changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate,
-    aiCards, applyEdits, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, fitBox, stackBox, frameFor, readingOrder, wireFrames,
+    aiCards, applyEdits, followPicks, MAX_MEMO, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, fitBox, stackBox, frameFor, readingOrder, wireFrames,
   };
 })(globalThis);

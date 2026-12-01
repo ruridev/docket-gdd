@@ -103,7 +103,7 @@ ${JSON.stringify(cards, null, 2)}
 }
 
 export function buildFixPrompt(cards, finding, lang) {
-  return `You fix one finding in a game design document. A beginner designer wrote it by answering a guided form. Each card below lists its fields with their type and current value.
+  return `You fix one finding in a game design document. A beginner designer wrote it by answering a guided form. Each card below lists its fields with their type and current value, and its memo.
 
 The finding to fix:
 ${JSON.stringify(finding, null, 2)}
@@ -115,7 +115,8 @@ Answer with edits. Each edit gives a card id, a field id and the field's complet
 - list: an array of strings.
 - one: one option id. multi: an array of option ids. yesno: true or false.
 - rows: an array of objects keyed by column id, every row included: copy the rows you keep exactly. A column with pickFrom (card.field.column) takes the exact text of an item there, including items your other edits add. An optional column may be left empty.
-- wire: wireframes the designer draws by hand. Never edit them; leave them out of your edits.
+- wire: wireframes the designer draws by hand. Never edit them; leave them out of your edits. Never change a rule or a decision in another card just to match a drawing.
+- memo: each card's notes, as plain text. To change them, give field "memo" and the whole new memo (lines kept, at most 4000 characters).
 Leave every other field alone. Keep each field within its max. Write new text in ${LANGS[lang] || LANGS.en}, short and in the designer's own tone.
 summary: one sentence in the same language saying what you changed.
 
@@ -151,7 +152,7 @@ export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
     const args = ['-p', '--output-format', 'json', '--tools', '', '--json-schema', JSON.stringify(schema),
       '--strict-mcp-config', '--setting-sources', 'user', '--disable-slash-commands', '--no-session-persistence'];
     return new Promise((resolve) => {
-      let out = '';
+      const out = []; // raw pieces, decoded once at the end: a letter can be split between two pieces
       let done = false;
       const finish = (r) => {
         if (done) return;
@@ -166,7 +167,7 @@ export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
       const timer = setTimeout(() => { child.kill(); finish({ error: 'timeout' }); }, timeoutMs);
       child.stdin.on('error', () => {}); // the CLI may exit before reading it all; 'close' reports the run
       child.stdin.end(prompt);
-      child.stdout.on('data', (c) => { out += c; });
+      child.stdout.on('data', (c) => { out.push(c); });
       child.stderr.resume();
       child.on('error', (e) => {
         if (child.pid === undefined) removeCwd();
@@ -175,7 +176,7 @@ export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
       child.on('close', (code) => {
         removeCwd();
         let parsed = null;
-        try { parsed = JSON.parse(out); } catch { /* not json */ }
+        try { parsed = JSON.parse(Buffer.concat(out).toString('utf8')); } catch { /* not json */ }
         if (code !== 0 || !parsed || parsed.is_error || !parsed.structured_output) {
           if (parsed?.result) console.error(`AI review failed: ${String(parsed.result).slice(0, 200)}`);
           return finish({ error: 'review_failed' });

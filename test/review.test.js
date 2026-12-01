@@ -27,6 +27,12 @@ else if (mode === 'fix') out({ type: 'result', is_error: false, structured_outpu
   { card: '../x', field: 'rows', value: '[]' },
 ] } });
 else if (mode === 'slow') setTimeout(() => out({ structured_output: { findings: [] } }), 5000);
+else if (mode === 'split') { // one accented letter split across two writes
+  const b = Buffer.from(JSON.stringify({ type: 'result', is_error: false, structured_output: { summary: 'Caf\\u00e9', edits: [] } }));
+  const k = b.indexOf(0xc3) + 1;
+  process.stdout.write(b.subarray(0, k));
+  setTimeout(() => process.stdout.write(b.subarray(k)), 200);
+}
 `);
 
 const cards = [
@@ -99,6 +105,8 @@ test('a fix returns edits with good card and field names, sent with the finding'
   const { args, prompt } = given();
   assert.equal(args[args.indexOf('--tools') + 1], '');
   assert.match(prompt, /Why is repair fun\?/);
+  assert.match(prompt, /field "memo"/); // memos can be fixed too
+  assert.match(prompt, /Never change a rule or a decision in another card just to match a drawing/);
   assert.equal((await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [], finding } })).status, 400);
   assert.equal((await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun' }], finding: { card: 'fun' } } })).status, 400);
 });
@@ -110,6 +118,14 @@ test('a fix for a large design reaches the CLI whole, past the command line limi
   const r = await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun', fields: [{ id: 'rows', type: 'text', value: big }] }], finding, lang: 'en' } });
   assert.equal(r.status, 200);
   assert.ok(given().prompt.includes(big));
+});
+
+test('a letter that arrives split across two pieces of output comes back whole', async () => {
+  fs.writeFileSync(modeFile, 'split');
+  const finding = { card: 'fun', kind: 'missing', message: 'Why is repair fun?' };
+  const r = await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun', fields: [] }], finding, lang: 'en' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.summary, 'Café');
 });
 
 test('ignored findings go into the next review as decided', async () => {

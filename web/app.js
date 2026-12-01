@@ -288,7 +288,10 @@ function cellHtml(f, col, cell, i) {
 // design is changed by them.
 const aiFindings = (cardId) => (cur.data.review?.findings || []).filter((f) => f.card === cardId);
 const aiCount = (cardId) => aiFindings(cardId).filter((f) => !f.applied).length;
-const pendingCount = () => (cur.data.review?.findings || []).filter((f) => !f.applied).length;
+// Wireframes are drawn by hand, so a finding on one has no [Apply]: the AI would bend the design to the drawing.
+const byHand = (f) => Boolean(cardById(f.card)?.fields.some((x) => x.type === 'wire'));
+const applicable = () => (cur.data.review?.findings || []).filter((f) => !f.applied && !byHand(f));
+const pendingCount = () => applicable().length;
 const findingOf = (n) => cur.data.review.findings.find((f) => f.n === n);
 const aiErr = (code) => (tr(`err_${code}`) === `err_${code}` ? tr('err_review_failed') : tr(`err_${code}`));
 
@@ -314,6 +317,7 @@ async function runReview() {
 
 // A field's answer as lines of text, for showing what a fix changed.
 const fieldLines = (f, v, vals) => window.GddLogic.answerLines(f, v, vals, docText).map((l) => l.segs.map((x) => x.t).join(''));
+const memoLines = (t) => String(t ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
 
 // Only the lines that differ (rows that were edited, added or removed); everything when only the order changed.
 function lineDiff(before, after) {
@@ -328,15 +332,19 @@ async function applyFix(n, quiet = false) {
   const f = findingOf(n);
   ui.fixing = n;
   render();
-  const cards = window.GddLogic.aiCards(STEPS, cur.data.values, L);
+  const cards = window.GddLogic.aiCards(STEPS, cur.data.values, L, cur.data.memos);
   const finding = { card: f.card, kind: f.kind, message: f.message, ...(f.suggestion && { suggestion: f.suggestion }) };
   const r = await api(`/api/projects/${cur.id}/fix`, { method: 'POST', body: { cards, finding, lang } }).catch(() => ({ ok: false, data: {} }));
   ui.fixing = -1;
   if (!r.ok) { render(); toast(aiErr(r.data.error)); return 'error'; }
-  const res = window.GddLogic.applyEdits(STEPS, cur.data.values, r.data.edits);
+  const res = window.GddLogic.applyEdits(STEPS, cur.data.values, r.data.edits, cur.data.memos);
   if (!res.changed.length) { render(); if (!quiet) toast(tr('fixNone')); return 'none'; }
   const changes = res.changed.map(({ card, field }) => {
     const c = cardById(card);
+    if (field === 'memo') {
+      const d = lineDiff(memoLines(cur.data.memos[card]), memoLines(res.memos[card]));
+      return { card, field, label: `${L(c.title)} · ${tr('memo')}`, before: cur.data.memos[card] ?? null, after: res.memos[card], from: d.from, to: d.to };
+    }
     const fd = c.fields.find((x) => x.id === field);
     const d = lineDiff(fieldLines(fd, cur.data.values[card]?.[field], cur.data.values), fieldLines(fd, res.values[card][field], res.values));
     return {
@@ -344,7 +352,12 @@ async function applyFix(n, quiet = false) {
       before: cur.data.values[card]?.[field] ?? null, after: res.values[card][field], from: d.from, to: d.to,
     };
   });
+  // Fields whose picks only followed a moved item: undone with the fix, not listed as changes.
+  for (const { card, field } of res.moved) {
+    changes.push({ card, field, label: '', before: cur.data.values[card]?.[field] ?? null, after: res.values[card][field], from: [], to: [] });
+  }
   cur.data.values = res.values;
+  cur.data.memos = res.memos;
   f.applied = { summary: r.data.summary, changes };
   scheduleSave();
   render();
@@ -355,7 +368,7 @@ async function applyFix(n, quiet = false) {
 // [Apply all]: every finding not yet applied, one after another, so each fix sees the ones before
 // it. Each keeps its own changes and Undo. Stops at the first error (the CLI missing, a timeout…).
 async function applyAll() {
-  const ns = (cur.data.review?.findings || []).filter((f) => !f.applied).map((f) => f.n);
+  const ns = applicable().map((f) => f.n);
   ui.batch = { done: 0, total: ns.length };
   let applied = 0;
   for (const n of ns) {
@@ -371,14 +384,16 @@ async function applyAll() {
   toast(tr('applyAllDone', { n: applied, m: skipped }));
 }
 
-// Puts the fields back as they were before the fix. If they were edited since, asks first.
+// Puts the fields (and memos) back as they were before the fix. If they were edited since, asks first.
 function undoFix(n) {
   const f = findingOf(n);
-  const edited = f.applied.changes.some((ch) => JSON.stringify(cur.data.values[ch.card]?.[ch.field] ?? null) !== JSON.stringify(ch.after));
+  // Where a change lives: a card's memo, or one of its fields.
+  const slot = (ch) => (ch.field === 'memo' ? [cur.data.memos, ch.card] : [(cur.data.values[ch.card] ||= {}), ch.field]);
+  const edited = f.applied.changes.some((ch) => { const [o, k] = slot(ch); return JSON.stringify(o[k] ?? null) !== JSON.stringify(ch.after); });
   if (edited && !window.confirm(tr('undoConfirm'))) return;
   for (const ch of f.applied.changes) {
-    const v = (cur.data.values[ch.card] ||= {});
-    if (ch.before === null) delete v[ch.field]; else v[ch.field] = ch.before;
+    const [o, k] = slot(ch);
+    if (ch.before === null) delete o[k]; else o[k] = ch.before;
   }
   delete f.applied;
   scheduleSave();
@@ -408,11 +423,13 @@ function aiHtml(c) {
       if (f.applied) {
         return `<div class="ai-row applied"><div class="ai-text">${head}
           <div class="ai-done"><b>${esc(tr('fixApplied'))}</b>${f.applied.summary ? `: ${esc(f.applied.summary)}` : ''}</div>
-          ${f.applied.changes.map((ch) => `<div class="ai-change"><span class="muted">${esc(ch.label)}</span>${ch.from.map((x) => `<div><del>− ${esc(x)}</del></div>`).join('')}${ch.to.map((x) => `<div><ins>+ ${esc(x)}</ins></div>`).join('')}</div>`).join('')}</div>
+          ${f.applied.changes.filter((ch) => ch.from.length || ch.to.length).map((ch) => `<div class="ai-change"><span class="muted">${esc(ch.label)}</span>${ch.from.map((x) => `<div><del>− ${esc(x)}</del></div>`).join('')}${ch.to.map((x) => `<div><ins>+ ${esc(x)}</ins></div>`).join('')}</div>`).join('')}</div>
           <div class="ai-act"><button class="btn btn-sm" type="button" data-act="undoFix" data-n="${f.n}"${busy}>${esc(tr('undo'))}</button><button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}"${busy}>${esc(tr('ok'))}</button></div></div>`;
       }
-      return `<div class="ai-row"><div class="ai-text">${head}${f.suggestion ? `<div class="ai-sg"><b>${esc(tr('suggestion'))}</b>: ${esc(f.suggestion)}</div>` : ''}</div>
-        <div class="ai-act"><button class="btn btn-sm btn-primary" type="button" data-act="applyFix" data-n="${f.n}" title="${esc(tr('applyHelp'))}"${busy}>${esc(tr(ui.fixing === f.n ? 'applying' : 'apply'))}</button><button class="btn btn-sm" type="button" data-act="ignoreFinding" data-n="${f.n}"${busy}>${esc(tr('ignore'))}</button></div>
+      const hand = byHand(f);
+      return `<div class="ai-row"><div class="ai-text">${head}${f.suggestion ? `<div class="ai-sg"><b>${esc(tr('suggestion'))}</b>: ${esc(f.suggestion)}</div>` : ''}${hand ? `<div class="muted small">${esc(tr('wireByHand'))}</div>` : ''}</div>
+        <div class="ai-act">${hand ? `<button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}"${busy}>${esc(tr('ok'))}</button>`
+          : `<button class="btn btn-sm btn-primary" type="button" data-act="applyFix" data-n="${f.n}" title="${esc(tr('applyHelp'))}"${busy}>${esc(tr(ui.fixing === f.n ? 'applying' : 'apply'))}</button>`}<button class="btn btn-sm" type="button" data-act="ignoreFinding" data-n="${f.n}"${busy}>${esc(tr('ignore'))}</button></div>
       </div>`;
     }).join('')}
   </div>`;
@@ -607,8 +624,11 @@ function changeItems(fid, i) {
   const v = (cur.data.values[c.id] ||= {});
   const blank = f.type === 'rows' ? {} : '';
   const items = [...(v[fid]?.length ? v[fid] : [blank])];
+  const before = JSON.parse(JSON.stringify(cur.data.values));
   if (i === undefined) items.push(blank); else items.splice(i, 1);
   v[fid] = items;
+  // A deleted row moves the ones after it up: picks of them elsewhere follow.
+  if (i !== undefined) window.GddLogic.followPicks(STEPS, before, cur.data.values, { card: c.id, field: fid });
   scheduleSave();
   render();
   if (i === undefined) $(`#work [data-f="${fid}"][data-i="${items.length - 1}"]`)?.focus();

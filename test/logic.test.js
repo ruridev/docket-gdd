@@ -195,6 +195,33 @@ test('AI text longer than a field allows is refused, not cut', () => {
   assert.deepEqual(r.values, values);
 });
 
+test('a fix sees each card\'s memo and can rewrite it, within the memo limit', () => {
+  const { applyEdits, aiCards, MAX_MEMO } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [
+    { id: 'items', title: 'Items', fields: [{ id: 'rows', type: 'rows', max: 8, columns: [['name', 'Name'], ['get', 'Get']] }] },
+    { id: 'goal', title: 'Goal', fields: [{ id: 'goal', type: 'text' }] },
+  ] }];
+  const values = { items: { rows: [{ name: 'Ring', get: 'Comes with keycaps' }] } };
+  const memos = { items: 'Ring: not decided yet\nNails are screws' };
+  const L = (x) => (typeof x === 'string' ? x : '');
+  assert.deepEqual(aiCards(steps, values, L, memos).map((c) => c.memo), ['Ring: not decided yet\nNails are screws', '']);
+
+  const r = applyEdits(steps, values, [
+    { card: 'items', field: 'memo', value: 'Nails are screws' }, // plain text
+    { card: 'goal', field: 'memo', value: JSON.stringify('Escape is the only ending') }, // JSON text
+    { card: 'nope', field: 'memo', value: 'x' },
+  ], memos);
+  assert.equal(r.rejected, 1);
+  assert.deepEqual(r.changed, [{ card: 'items', field: 'memo' }, { card: 'goal', field: 'memo' }]);
+  assert.deepEqual(r.memos, { items: 'Nails are screws', goal: 'Escape is the only ending' });
+  assert.deepEqual(r.values, values); // a memo edit leaves the answers alone
+  assert.equal(memos.items, 'Ring: not decided yet\nNails are screws'); // the input is left alone
+
+  const long = applyEdits(steps, values, [{ card: 'items', field: 'memo', value: 'y'.repeat(MAX_MEMO + 1) }], memos);
+  assert.equal(long.rejected, 1);
+  assert.deepEqual(long.memos, memos);
+});
+
 test('a project counts as changed elsewhere only when the file is newer than the copy on screen', () => {
   const { changedElsewhere } = globalThis.GddLogic;
   const list = [{ id: 'a1', updatedAt: '2026-01-02T00:00:00.000Z' }, { id: 'b2', updatedAt: '2026-01-01T00:00:00.000Z' }];
@@ -302,4 +329,46 @@ test('an optional column may stay empty: the row still counts and is not half fi
   assert.equal(status(card, values), 'done');
   values.screens.rows.push({ system: { i: 0, seen: 'Shop' } }); // only the optional cell: still half filled
   assert.deepEqual(incomplete(card, values), [{ field: 'rows', row: 2, missing: ['name', 'does'] }]);
+});
+
+// ---------- picks follow their item when rows move ----------
+const flowCard = { id: 'flow', fields: [{ id: 'rows', type: 'rows', columns: [['from', 'From', { ref: SCREENS }], ['action', 'Action']] }] };
+const pickSteps = [{ title: 'S', cards: [...wireCards, flowCard] }];
+const at = (i, seen) => ({ i, seen });
+const frame = (i, seen, label) => ({ screen: at(i, seen), portrait: false, boxes: [box('area', label)] });
+
+test('a fix that adds a screen in the middle keeps every wireframe and flow row on its screen', () => {
+  const { applyEdits } = globalThis.GddLogic;
+  const values = {
+    screens: { rows: [{ name: 'Title', does: 'a' }, { name: 'Room', does: 'b' }, { name: 'Shop', does: 'c' }, { name: 'Gone', does: 'd' }] },
+    wires: { frames: [frame(0, 'Title', 't'), frame(2, 'Shop', 's'), frame(3, 'Gone', 'g'), frame(1, 'Old room', 'r')] },
+    flow: { rows: [{ from: at(2, 'Shop'), action: 'Buy' }] },
+  };
+  const rows = [{ name: 'Title', does: 'a' }, { name: 'Room', does: 'b' }, { name: 'Picker', does: 'new' }, { name: 'Shop', does: 'c' }];
+  const r = applyEdits(pickSteps, values, [{ card: 'screens', field: 'rows', value: JSON.stringify(rows) }]);
+  assert.deepEqual(r.changed, [{ card: 'screens', field: 'rows' }]);
+  assert.deepEqual(r.moved, [{ card: 'wires', field: 'frames' }, { card: 'flow', field: 'rows' }]);
+  assert.deepEqual(r.values.wires.frames.map((f) => f.screen), [
+    at(0, 'Title'), // did not move
+    at(3, 'Shop'), // followed its screen
+    at(3, 'Gone'), // its screen is gone: stays, and needs review
+    at(1, 'Old room'), // already needed review before: left alone
+  ]);
+  assert.deepEqual(r.values.flow.rows[0].from, at(3, 'Shop'));
+  assert.deepEqual(values.wires.frames[1].screen, at(2, 'Shop')); // the input is left alone
+});
+
+test('deleting a row on the page keeps later picks on their items', () => {
+  const { followPicks } = globalThis.GddLogic;
+  const before = {
+    screens: { rows: [{ name: 'Title' }, { name: 'Room' }, { name: 'Shop' }] },
+    wires: { frames: [frame(1, 'Room', 'r'), frame(2, 'Shop', 's')] },
+    flow: { rows: [{ from: at(0, 'Title'), action: 'Start' }] },
+  };
+  const after = JSON.parse(JSON.stringify(before));
+  after.screens.rows.splice(0, 1);
+  const moved = followPicks(pickSteps, before, after, { card: 'screens', field: 'rows' });
+  assert.deepEqual(moved, [{ card: 'wires', field: 'frames' }]);
+  assert.deepEqual(after.wires.frames.map((f) => f.screen), [at(0, 'Room'), at(1, 'Shop')]);
+  assert.deepEqual(after.flow.rows[0].from, at(0, 'Title')); // its screen was deleted: needs review
 });
