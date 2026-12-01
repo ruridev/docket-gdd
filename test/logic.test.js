@@ -120,3 +120,13 @@ test('a trait is suggested until a row carries it, a row has its name, or the us
   data.values.systems.rows.push({ name: ' Sharing ' });
   assert.deepEqual(suggestions(card, data), []);
 });
+
+test('old one-line core fun items move into the action column, once', () => {
+  const { migrate } = globalThis.GddLogic;
+  const data = { values: { fun: { items: ['Explore', ' ', 'Race'] } } };
+  assert.equal(migrate(data), true);
+  // Blank items stay as empty rows: picks in other cards point at items by index.
+  assert.deepEqual(data.values.fun, { rows: [{ act: 'Explore' }, { act: '' }, { act: 'Race' }] });
+  assert.equal(migrate(data), false);
+  assert.equal(migrate({ values: {} }), false);
+});

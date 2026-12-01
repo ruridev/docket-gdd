@@ -107,6 +107,18 @@
       && !Object.values(sg.names[id]).some((n) => names.has(n)));
   }
 
+  /**
+   * Brings older saved data up to the current rail. Returns true when it changed something.
+   * - Core fun was one line per item (fun.items); it is now rows of action + why (fun.rows).
+   *   Each line becomes the action, blanks included, so picks by index still point right.
+   */
+  function migrate(data) {
+    const fun = data.values?.fun;
+    if (!Array.isArray(fun?.items) || fun.rows) return false;
+    data.values.fun = { rows: fun.items.map((x) => ({ act: String(x ?? '').trim() })) };
+    return true;
+  }
+
   // ---------- the document ----------
   // A card's answers as lines. A line is { li, segs }: li lines are list items, others paragraphs.
   // A seg is { t, b } (b = bold) or { t, warn } (a pick that needs review).
@@ -176,5 +188,5 @@
     return out.join('\n') + '\n';
   }
 
-  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, doc, markdown };
+  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate, doc, markdown };
 })(globalThis);

@@ -3,7 +3,8 @@
 //   text: one line          list: one line per item (min..max)     one: pick one option
 //   multi: pick any options  rows: repeated rows of short columns   yesno: yes or no
 // A field may have a hint: one line shown under its label. A rows column may have { ref }: it
-// picks an item of another card's field instead of taking text (see logic.js).
+// picks an item of another card's field instead of taking text (see logic.js). A card may list
+// `context`: earlier cards whose answers are shown above it, as material to write from.
 // A card's status (done, empty, needs review) comes from logic.js.
 window.RAIL = {
   steps: [
@@ -37,10 +38,11 @@ window.RAIL = {
           id: 'fun',
           title: { ko: '핵심 재미' },
           question: { ko: '플레이어가 가장 많이 반복하는 행동은 무엇이고, 그게 왜 재미있나요?' },
-          help: { ko: '나머지 설계는 모두 이 재미를 돕기 위해 있어요. 1–3개로 좁혀 보세요. "행동 — 이유" 꼴로 쓰면 다음 단계에서 각 시스템이 어떤 재미를 돕는지 연결하기 쉬워져요.' },
-          example: { ko: '골목을 탐색해 지름길을 찾는다 — 머릿속 지도가 점점 완성되는 느낌이 좋아서\n배달 시간을 줄인다 — 지난 기록을 깨는 성취감이 있어서' },
+          help: { ko: '나머지 설계는 모두 이 재미를 돕기 위해 있어요. 1–3개로 좁혀 보세요. 플레이어가 가장 자주 하는 행동부터 적고, 그때 왜 즐거운지를 옆에 써요. "도전과제", "지식이 쌓인다"처럼 기능이나 결과만 떠오른다면, 그걸 얻으려고 플레이어가 무엇을 하는지를 행동 칸에 적어 보세요.' },
+          example: { ko: '행동: 골목을 탐색해 지름길을 찾는다 · 왜: 머릿속 지도가 점점 완성되는 느낌\n행동: 배달 시간을 줄인다 · 왜: 지난 기록을 깨는 성취감' },
+          context: ['pitch'],
           fields: [
-            { id: 'items', type: 'list', required: true, min: 1, max: 3, placeholder: { ko: '○○를 반복한다 — △△가 재미있어서' } },
+            { id: 'rows', type: 'rows', required: true, min: 1, max: 3, columns: [['act', { ko: '반복하는 행동' }], ['why', { ko: '왜 재미있나' }]] },
           ],
         },
         {
@@ -112,8 +114,9 @@ window.RAIL = {
           id: 'systems',
           title: { ko: '시스템 목록' },
           question: { ko: '이 게임은 어떤 시스템들로 이루어지나요?' },
-          help: { ko: '시스템은 플레이어가 다루는 규칙 묶음이에요(전투, 상점, 배달 의뢰처럼). 시스템마다 하는 일을 적고, 1단계의 핵심 재미 중 무엇을 돕는지 골라 보세요. 어떤 재미도 돕지 않는다면 정말 필요한지 다시 생각해 볼 때예요.' },
+          help: { ko: '시스템은 플레이어가 다루는 규칙 묶음이에요(전투, 상점, 배달 의뢰처럼). 시스템마다 하는 일을 적고, 1단계의 핵심 재미 중 무엇을 돕는지 골라 보세요. 어떤 재미도 돕지 않는다면 정말 필요한지 다시 생각해 볼 때예요. 위의 "앞에서 쓴 내용"에서 루프와 목표에 나온 것들(얻는 것, 사는 것, 평가, 실패 조건 등)이 대부분 시스템 후보예요.' },
           example: { ko: '배달 의뢰 · 하는 일: 목적지와 제한 시간이 있는 의뢰를 준다 · 돕는 재미: 배달 시간을 줄인다' },
+          context: ['loop', 'goal', 'fun'],
           // Buttons for the traits answered "yes" in step 1; a click adds a row with that name.
           suggest: {
             field: 'rows', col: 'name', card: 'traits',
@@ -122,7 +125,7 @@ window.RAIL = {
           fields: [
             {
               id: 'rows', type: 'rows', required: true, min: 1, max: 8,
-              columns: [['name', { ko: '시스템' }], ['rule', { ko: '하는 일' }], ['fun', { ko: '돕는 재미' }, { ref: { card: 'fun', field: 'items' } }]],
+              columns: [['name', { ko: '시스템' }], ['rule', { ko: '하는 일' }], ['fun', { ko: '돕는 재미' }, { ref: { card: 'fun', field: 'rows', col: 'act' } }]],
             },
           ],
         },
@@ -130,8 +133,9 @@ window.RAIL = {
           id: 'links',
           title: { ko: '시스템 관계' },
           question: { ko: '시스템끼리 무엇을 주고받나요?' },
-          help: { ko: '한 시스템이 만든 것(돈, 아이템, 경험치…)이 다른 시스템에서 쓰이면 시스템들이 맞물려 돌아가요. 아무것도 주고받지 않는 시스템은 따로 노는 느낌을 줘요. 시스템이 두 개 이상이면 관계를 하나 이상 적어 보세요.' },
+          help: { ko: '한 시스템이 만든 것(돈, 아이템, 경험치…)이 다른 시스템에서 쓰이면 시스템들이 맞물려 돌아가요. 아무것도 주고받지 않는 시스템은 따로 노는 느낌을 줘요. 시스템이 두 개 이상이면 관계를 하나 이상 적어 보세요. 핵심 루프의 하는 것 → 얻는 것 → 달라지는 것 순서가 그대로 첫 관계가 되는 경우가 많아요.' },
           example: { ko: '배달 의뢰 → 배달 수입 → 업그레이드 상점' },
+          context: ['loop', 'systems'],
           fields: [
             {
               id: 'rows', type: 'rows', required: true, min: 1, max: 12, optionalBelow: 2,

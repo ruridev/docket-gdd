@@ -98,10 +98,12 @@ async function openProject(id) {
   cur = r.data.project;
   cur.data.values ||= {};
   cur.data.memos ||= {};
+  const migrated = window.GddLogic.migrate(cur.data);
   try { localStorage.setItem(OPEN_KEY, id); } catch { /* ignore */ }
   ui.card = CARDS.find((c) => !cardDone(c))?.id || CARDS[0].id;
   setSaveState('');
   render();
+  if (migrated) saveNow();
 }
 
 async function closeProject() {
@@ -155,6 +157,7 @@ function renderWork() {
     <h1 class="question">${esc(L(c.question))}</h1>
     <p class="help">${esc(L(c.help))}</p>
     <div class="example"><span class="example-l">${esc(tr('example'))}</span><p>${esc(L(c.example))}</p></div>
+    ${contextHtml(c)}
     ${reviewHtml(c)}
     ${suggestHtml(c)}
     ${c.fields.map((f) => fieldHtml(f, v[f.id])).join('')}
@@ -167,6 +170,8 @@ function renderWork() {
 }
 
 const delIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+const gridOf = (f) => `grid-template-columns: repeat(${f.columns.length}, minmax(0, 1fr)) 32px`;
 
 function fieldHtml(f, v) {
   const label = f.label ? `<span class="f-label">${esc(L(f.label))}</span>` : '';
@@ -194,8 +199,8 @@ function fieldHtml(f, v) {
     case 'rows': {
       const rows = (v?.length ? v : [{}]).slice(0, f.max);
       return `<div class="f">${label}<div class="rows">
-        <div class="row-cells row-head" aria-hidden="true">${f.columns.map(([, l]) => `<span>${esc(L(l))}</span>`).join('')}<span></span></div>
-        ${rows.map((r, i) => `<div class="row-cells">${f.columns.map(column).map((col) => cellHtml(f, col, r?.[col.id], i)).join('')}
+        <div class="row-cells row-head" style="${gridOf(f)}" aria-hidden="true">${f.columns.map(([, l]) => `<span>${esc(L(l))}</span>`).join('')}<span></span></div>
+        ${rows.map((r, i) => `<div class="row-cells" style="${gridOf(f)}">${f.columns.map(column).map((col) => cellHtml(f, col, r?.[col.id], i)).join('')}
           ${rows.length > (f.min || 1) ? `<button class="icon-btn" type="button" data-act="delItem" data-f="${esc(f.id)}" data-i="${i}" aria-label="${esc(tr('remove'))}" title="${esc(tr('remove'))}">${delIcon}</button>` : '<span></span>'}</div>`).join('')}
         </div>${rows.length < f.max ? `<div><button class="btn btn-sm" type="button" data-act="addItem" data-f="${esc(f.id)}">${esc(tr('add'))}</button></div>` : ''}</div>`;
     }
@@ -211,6 +216,15 @@ function cellHtml(f, col, cell, i) {
   const on = Number.isInteger(cell?.i) ? cell.i : -1;
   return `<select class="in" ${attrs}><option value="">${esc(tr(choices.length ? 'pick' : 'nothingToPick'))}</option>
     ${choices.map((ch) => `<option value="${ch.i}"${ch.i === on ? ' selected' : ''}>${esc(ch.text)}</option>`).join('')}</select>`;
+}
+
+// Earlier cards' answers, shown as material to write this card from (card.context in rail.js).
+function contextHtml(c) {
+  if (!c.context?.length) return '';
+  const cards = currentDoc().steps.flatMap((s) => s.cards).filter((x) => c.context.includes(x.id));
+  return `<details class="context" open><summary>${esc(tr('context'))}</summary>
+    ${cards.map((x) => `<div class="ctx-card"><button class="ctx-title" type="button" data-card="${esc(x.id)}">${esc(x.title)}</button>${x.lines.length ? linesHtml(x.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}</div>`).join('')}
+  </details>`;
 }
 
 // What needs review: half-filled rows, and picks whose item changed since they were made (each with
@@ -346,7 +360,7 @@ function refreshNotices() {
   const form = $('#work .card-form');
   form.querySelector('.review')?.remove();
   form.querySelector('.suggest')?.remove();
-  form.querySelector('.example').insertAdjacentHTML('afterend', reviewHtml(c) + suggestHtml(c));
+  (form.querySelector('.context') || form.querySelector('.example')).insertAdjacentHTML('afterend', reviewHtml(c) + suggestHtml(c));
 }
 
 // Accept the picked item as it is now, or clear a pick whose item is gone.

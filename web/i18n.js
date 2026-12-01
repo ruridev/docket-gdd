@@ -1,6 +1,7 @@
 // Screen text in three languages. {name} style placeholders are filled by tr().
 window.I18N = {
   ko: {
+    context: '앞에서 쓴 내용',
     dismiss: "'{name}'은(는) 이미 다른 이름으로 있음 (후보에서 빼기)",
     print: '인쇄', printHelp: '기획서만 인쇄합니다. 인쇄 창에서 PDF로 저장할 수도 있습니다.', exportMdHelp: '기획서를 Markdown 파일로 내려받습니다.',
     pick: '고르기', nothingToPick: '고를 항목이 없음 (앞 칸을 먼저 채우세요)', review: '확인 필요', reviewTitle: '확인 필요', reviewIncomplete: "{row}번째 줄 '{name}'에 아직 비어 있는 칸: {cols}",
@@ -22,6 +23,7 @@ window.I18N = {
     resetHelp: '비밀번호를 잊었다면 이 PC에서 아래 명령을 실행하세요. 계정만 지워지고 데이터는 그대로이며, 다시 열면 계정을 새로 만들 수 있습니다.',
   },
   ja: {
+    context: 'これまでに書いた内容',
     dismiss: '「{name}」は別の名前ですでにある (候補から外す)',
     print: '印刷', printHelp: '企画書だけを印刷します。印刷画面で PDF として保存することもできます。', exportMdHelp: '企画書を Markdown ファイルでダウンロードします。',
     pick: '選択', nothingToPick: '選べる項目がありません (前の項目を先に埋めてください)', review: '要確認', reviewTitle: '要確認', reviewIncomplete: '{row} 行目「{name}」の未入力: {cols}',
@@ -43,6 +45,7 @@ window.I18N = {
     resetHelp: 'パスワードを忘れたときは、この PC で次のコマンドを実行してください。アカウントだけが消え、データはそのままです。開き直すとアカウントを作り直せます。',
   },
   en: {
+    context: 'What you wrote earlier',
     dismiss: 'Already there under another name (hide "{name}")',
     print: 'Print', printHelp: 'Prints the document only. The print dialog can also save it as PDF.', exportMdHelp: 'Downloads the document as a Markdown file.',
     pick: 'Pick one', nothingToPick: 'Nothing to pick (fill in the earlier card first)', review: 'Needs review', reviewTitle: 'Needs review', reviewIncomplete: 'Row {row} "{name}" still needs: {cols}',
