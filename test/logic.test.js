@@ -372,3 +372,44 @@ test('deleting a row on the page keeps later picks on their items', () => {
   assert.deepEqual(after.wires.frames.map((f) => f.screen), [at(0, 'Room'), at(1, 'Shop')]);
   assert.deepEqual(after.flow.rows[0].from, at(0, 'Title')); // its screen was deleted: needs review
 });
+
+test('an AI value with a broken character the field did not have is refused, not applied', () => {
+  const { applyEdits } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [
+    { id: 'goal', title: 'Goal', fields: [{ id: 'goal', type: 'text' }, { id: 'fail', type: 'text' }] },
+    { id: 'systems', title: 'Systems', fields: [{ id: 'rows', type: 'rows', max: 8, columns: [['name', 'Name'], ['rule', 'Rule']] }] },
+  ] }];
+  const B = '�';
+  const values = { goal: { goal: 'Escape', fail: `Already ${B} here` }, systems: { rows: [{ name: 'Jobs', rule: 'Fix' }] } };
+  const r = applyEdits(steps, values, [
+    { card: 'goal', field: 'goal', value: JSON.stringify(`Esc${B}${B}pe the room`) },
+    { card: 'systems', field: 'rows', value: JSON.stringify([{ name: 'Jobs', rule: `Fix it${B}` }]) },
+    { card: 'goal', field: 'memo', value: `Note ${B}` },
+    { card: 'goal', field: 'fail', value: JSON.stringify(`Already ${B} here, still`) }, // it was there before: not the AI's doing
+  ], {});
+  assert.equal(r.rejected, 3);
+  assert.deepEqual(r.changed, [{ card: 'goal', field: 'fail' }]);
+  assert.equal(r.values.goal.goal, 'Escape');
+  assert.deepEqual(r.values.systems, values.systems);
+  assert.deepEqual(r.memos, {});
+});
+
+test('a frame can be turned only in a game for phones, or when it is already turned', () => {
+  const { wireTurnable } = globalThis.GddLogic;
+  assert.equal(wireTurnable({ audience: { platforms: ['pc'] } }, { portrait: false }), false);
+  assert.equal(wireTurnable({ audience: { platforms: ['pc', 'mobile'] } }, { portrait: false }), true);
+  assert.equal(wireTurnable({}, { portrait: false }), false);
+  assert.equal(wireTurnable({ audience: { platforms: ['pc'] } }, { portrait: true }), true); // so it can be turned back
+});
+
+test('turning a frame scales its boxes to the new shape instead of piling them at the edge', () => {
+  const { turnBoxes, wireSize } = globalThis.GddLogic;
+  const wide = wireSize({ portrait: false });
+  const tall = wireSize({ portrait: true });
+  const boxes = [box('area', 'Panel', 1, 1, 30, 16), box('button', 'Close', 28, 1, 2, 2), box('list', 'Tools', 15, 3, 15, 4)];
+  const turned = turnBoxes(boxes, wide, tall);
+  for (const b of turned) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= tall.w && b.y + b.h <= tall.h, JSON.stringify(b));
+  assert.deepEqual(turned[0], box('area', 'Panel', 1, 2, 17, 28)); // still most of the frame
+  assert.ok(turned[1].x > turned[2].x); // the close button stays right of the tools
+  assert.deepEqual(turned.map((b) => b.label), ['Panel', 'Close', 'Tools']);
+});

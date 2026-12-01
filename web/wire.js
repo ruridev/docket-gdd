@@ -8,6 +8,7 @@
   const G = () => window.GddLogic;
   const wui = { screen: null, sel: -1, kind: 'area' }; // the screen shown, the selected box, the kind for new boxes
   let drag = null;
+  let turned = null; // the last turn: { screen, boxes before it, boxes after it as JSON }, so turning straight back restores them
 
   const fieldOf = () => cardById(ui.card)?.fields.find((f) => f.type === 'wire');
   const screensOf = (f) => G().refChoices(cur.data.values, f.ref);
@@ -77,7 +78,7 @@
         <span class="muted small">${esc(tr('wireNew'))}</span>
         <div class="chips" role="radiogroup" aria-label="${esc(tr('wireNew'))}">${G().WIRE.kinds.map((k) => `<button type="button" class="chip${wui.kind === k ? ' on' : ''}" role="radio" aria-checked="${wui.kind === k}" data-act="wireKind" data-kind="${k}">${esc(kindName(k))}</button>`).join('')}</div>
         <span class="grow"></span>
-        <button type="button" class="btn btn-sm" data-act="wireTurn" title="${esc(tr('wireTurnHelp'))}">${esc(tr(frame.portrait ? 'wireTall' : 'wireWide'))}</button>
+        ${G().wireTurnable(cur.data.values, frame) ? `<button type="button" class="btn btn-sm" data-act="wireTurn" title="${esc(tr('wireTurnHelp'))}">${esc(tr(frame.portrait ? 'wireTall' : 'wireWide'))}</button>` : ''}
       </div>
       <div class="wire-stage">${frameSvg({ ...frame, name: s.text }, { edit: true })}</div>
       ${b ? `<div class="wire-sel">
@@ -191,8 +192,13 @@
       case 'wireKind': wui.kind = t.dataset.kind; return renderWork();
       case 'wireTurn': {
         const frame = frameOf(f, true);
+        const from = G().wireSize(frame);
+        const before = frame.boxes;
+        // Turned straight back, with nothing edited since: the boxes as they were.
+        const back = turned?.screen === wui.screen && turned.after === JSON.stringify(before);
         frame.portrait = !frame.portrait;
-        frame.boxes = frame.boxes.map((b) => G().fitBox(b, G().wireSize(frame)));
+        frame.boxes = back ? turned.boxes : G().turnBoxes(before, from, G().wireSize(frame));
+        turned = back ? null : { screen: wui.screen, boxes: before, after: JSON.stringify(frame.boxes) };
         return changed();
       }
       case 'wireFront':

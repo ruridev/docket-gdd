@@ -50,6 +50,12 @@
       h,
     };
   }
+  /** Turning a frame is offered only in a game for phones, or to turn back a frame that stands upright. */
+  const wireTurnable = (values, frame) => (values?.audience?.platforms || []).includes('mobile') || Boolean(frame?.portrait);
+  /** Boxes from a frame of size `from` stretched to one of size `to`, each keeping its share of the frame. */
+  const turnBoxes = (boxes, from, to) => (boxes || []).map((b) => fitBox({
+    ...b, x: (b.x * to.w) / from.w, y: (b.y * to.h) / from.h, w: (b.w * to.w) / from.w, h: (b.h * to.h) / from.h,
+  }, to));
   /** Boxes are drawn in order, later on top: box k moved to the top (front) or the bottom, and its new index. */
   function stackBox(boxes, k, front) {
     if (!boxes[k]) return { boxes, k };
@@ -289,12 +295,15 @@
     const changed = [];
     const mark = (card, field) => { if (!changed.some((c) => c.card === card && c.field === field)) changed.push({ card, field }); };
     let rejected = 0;
+    // The AI's answer sometimes holds a broken character (U+FFFD) where a letter was: such a value is
+    // refused rather than written into the design, unless the field already had one.
+    const broken = (now, was) => JSON.stringify(now).includes('�') && !JSON.stringify(was ?? '').includes('�');
     for (const e of edits || []) {
       if (e?.field === 'memo' && cards[e.card]) {
         let m;
         try { m = JSON.parse(e.value); } catch { /* plain text */ }
         if (typeof m !== 'string') m = e.value;
-        if (typeof m !== 'string' || m.length > MAX_MEMO) { rejected += 1; continue; }
+        if (typeof m !== 'string' || m.length > MAX_MEMO || broken(m, memos[e.card])) { rejected += 1; continue; }
         outMemos[e.card] = m.trim();
         mark(e.card, 'memo');
         continue;
@@ -305,7 +314,7 @@
       // The AI sometimes writes a text field's value as plain text instead of JSON text.
       if (f?.type === 'text' && typeof v !== 'string') v = e.value;
       const val = f ? coerce(f, v) : undefined;
-      if (val === undefined) { rejected += 1; continue; }
+      if (val === undefined || broken(val, values?.[e.card]?.[f.id])) { rejected += 1; continue; }
       (out[e.card] ||= {})[f.id] = val;
       mark(e.card, f.id);
     }
@@ -424,6 +433,6 @@
 
   root.GddLogic = {
     activeSteps, changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate,
-    aiCards, applyEdits, followPicks, MAX_MEMO, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, fitBox, stackBox, frameFor, readingOrder, wireFrames,
+    aiCards, applyEdits, followPicks, MAX_MEMO, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, wireTurnable, turnBoxes, fitBox, stackBox, frameFor, readingOrder, wireFrames,
   };
 })(globalThis);
