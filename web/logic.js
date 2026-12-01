@@ -8,7 +8,7 @@
 'use strict';
 (function (root) {
   const filled = (s) => String(s ?? '').trim() !== '';
-  const column = ([id, label, opt = {}]) => ({ id, label, ref: opt.ref, long: opt.long });
+  const column = ([id, label, opt = {}]) => ({ id, label, ref: opt.ref, long: opt.long, optional: opt.optional });
 
   /** The items a ref offers now: [{ i, text }], blanks left out. */
   function refChoices(values, ref) {
@@ -26,6 +26,52 @@
   const picked = (cell) => Number.isInteger(cell?.i);
   const cellFilled = (col, cell) => (col.ref ? picked(cell) : filled(cell));
 
+  // ---------- wireframes ----------
+  // A `wire` field holds one wireframe per item of its ref (the screens): [{ screen: { i, seen },
+  // portrait, boxes: [{ kind, label, x, y, w, h }] }], boxes in whole grid cells.
+  const WIRE = { long: 32, short: 18, maxBoxes: 60, maxLabel: 100, kinds: ['area', 'text', 'button', 'image', 'list'] };
+  const wireSize = (frame) => (frame?.portrait ? { w: WIRE.short, h: WIRE.long } : { w: WIRE.long, h: WIRE.short });
+  /** A new wireframe starts upright when the game is for phones only (step 1 platforms). */
+  const wirePortrait = (values) => {
+    const p = values?.audience?.platforms || [];
+    return p.length > 0 && p.every((x) => x === 'mobile');
+  };
+  const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
+  /** A box snapped to whole cells and kept inside a frame of `size`, with a known kind and a short label. */
+  function fitBox(b, size) {
+    const w = clamp(Math.round(Number(b.w) || 1), 1, size.w);
+    const h = clamp(Math.round(Number(b.h) || 1), 1, size.h);
+    return {
+      kind: WIRE.kinds.includes(b.kind) ? b.kind : WIRE.kinds[0],
+      label: String(b.label ?? '').trim().slice(0, WIRE.maxLabel),
+      x: clamp(Math.round(Number(b.x) || 0), 0, size.w - w),
+      y: clamp(Math.round(Number(b.y) || 0), 0, size.h - h),
+      w,
+      h,
+    };
+  }
+  /** Boxes are drawn in order, later on top: box k moved to the top (front) or the bottom, and its new index. */
+  function stackBox(boxes, k, front) {
+    if (!boxes[k]) return { boxes, k };
+    const rest = boxes.filter((_, j) => j !== k);
+    return front ? { boxes: [...rest, boxes[k]], k: rest.length } : { boxes: [boxes[k], ...rest], k: 0 };
+  }
+  const frameFor = (frames, i) => (frames || []).find((fr) => fr?.screen?.i === i);
+  /** Boxes top to bottom, then left to right: the order a reader goes through a screen. */
+  const readingOrder = (boxes) => [...(boxes || [])].sort((a, b) => a.y - b.y || a.x - b.x);
+  /**
+   * A wire field's frames as named now, in the order of the screens: [{ name, warn, portrait, boxes }].
+   * warn: the screen was renamed or removed since (removed ones come last, under their old name).
+   */
+  function wireFrames(f, v, values) {
+    const order = refChoices(values, f.ref).map((c) => c.i);
+    const rank = (fr) => (order.includes(fr.screen.i) ? order.indexOf(fr.screen.i) : order.length);
+    return (v || []).filter((fr) => picked(fr?.screen)).sort((a, b) => rank(a) - rank(b)).map((fr) => {
+      const now = refNow(values, f.ref, fr.screen);
+      return { name: now || fr.screen.seen, warn: now !== fr.screen.seen, portrait: Boolean(fr.portrait), boxes: fr.boxes || [] };
+    });
+  }
+
   /** Whether a field has an answer, by type (see rail.js). */
   function isFilled(f, v, values) {
     switch (f.type) {
@@ -36,10 +82,16 @@
       case 'yesno': return v === true || v === false;
       case 'rows': {
         const cols = f.columns.map(column);
-        // Nothing to relate yet: e.g. links between systems with fewer than two systems.
+        // Nothing to relate yet: e.g. links between systems with only one system. With none at all,
+        // the card it picks from is still empty, so this one is not done either.
         const src = cols.find((c) => c.ref);
-        if (f.optionalBelow && src && refChoices(values, src.ref).length < f.optionalBelow) return true;
-        return (v || []).some((r) => cols.every((c) => cellFilled(c, r?.[c.id])));
+        const items = src ? refChoices(values, src.ref).length : 0;
+        if (f.optionalBelow && items > 0 && items < f.optionalBelow) return true;
+        return (v || []).some((r) => cols.every((c) => c.optional || cellFilled(c, r?.[c.id])));
+      }
+      case 'wire': {
+        const screens = refChoices(values, f.ref);
+        return screens.length > 0 && screens.every((s) => frameFor(v, s.i)?.boxes?.length > 0);
       }
       default: return false;
     }
@@ -49,6 +101,13 @@
   function stale(card, values) {
     const out = [];
     for (const f of card.fields) {
+      if (f.type === 'wire') {
+        (values?.[card.id]?.[f.id] || []).forEach((fr, row) => {
+          if (!picked(fr?.screen)) return;
+          const now = refNow(values, f.ref, fr.screen);
+          if (now !== fr.screen.seen) out.push({ field: f.id, row, col: 'screen', seen: fr.screen.seen, now });
+        });
+      }
       if (f.type !== 'rows') continue;
       const rows = values?.[card.id]?.[f.id] || [];
       for (const c of f.columns.map(column).filter((x) => x.ref)) {
@@ -63,15 +122,18 @@
     return out;
   }
 
-  /** Rows started but not finished: [{ field, row, missing: [column ids] }]. Empty rows are left out. */
+  /**
+   * Rows started but not finished: [{ field, row, missing: [column ids] }]. Empty rows are left out,
+   * and an optional column is never missing.
+   */
   function incomplete(card, values) {
     const out = [];
     for (const f of card.fields) {
       if (f.type !== 'rows') continue;
       const cols = f.columns.map(column);
       (values?.[card.id]?.[f.id] || []).forEach((r, row) => {
-        const missing = cols.filter((c) => !cellFilled(c, r?.[c.id])).map((c) => c.id);
-        if (missing.length && missing.length < cols.length) out.push({ field: f.id, row, missing });
+        const missing = cols.filter((c) => !c.optional && !cellFilled(c, r?.[c.id])).map((c) => c.id);
+        if (missing.length && cols.some((c) => cellFilled(c, r?.[c.id]))) out.push({ field: f.id, row, missing });
       });
     }
     return out;
@@ -125,6 +187,12 @@
 
   /** A field's value as the AI sees it: rows with picks as the picked item's text. */
   function aiValue(f, v, values) {
+    if (f.type === 'wire') {
+      return (v || []).filter((fr) => picked(fr?.screen)).map((fr) => ({
+        screen: refNow(values, f.ref, fr.screen) || fr.screen.seen, portrait: Boolean(fr.portrait),
+        boxes: (fr.boxes || []).map(({ kind, label, x, y, w, h }) => ({ kind, label, x, y, w, h })),
+      }));
+    }
     if (f.type !== 'rows') return v ?? null;
     const cols = f.columns.map(column);
     return (v || []).map((r) => Object.fromEntries(cols.map((c) => [c.id,
@@ -141,7 +209,9 @@
         ...(f.max && { max: f.max }),
         ...(f.options && { options: f.options.map(([id, l]) => ({ id, label: L(l) })) }),
         ...(f.columns && { columns: f.columns.map(column).map((col) => ({ id: col.id, label: L(col.label),
-          ...(col.ref && { pickFrom: [col.ref.card, col.ref.field, col.ref.col].filter(Boolean).join('.') }) })) }),
+          ...(col.ref && { pickFrom: [col.ref.card, col.ref.field, col.ref.col].filter(Boolean).join('.') }),
+          ...(col.optional && { optional: true }) })) }),
+        ...(f.ref && { pickFrom: [f.ref.card, f.ref.field, f.ref.col].filter(Boolean).join('.') }),
         value: aiValue(f, values?.[c.id]?.[f.id], values),
       })),
     })));
@@ -232,23 +302,36 @@
             ...(cells[0].length ? cells[0].map((x) => (x.warn ? x : { ...x, b: true })) : [{ t: '—', b: true }]),
             ...cols.slice(1).flatMap((c, k) => (cells[k + 1].length ? [{ t: ` · ${L(c.label)}: ` }, ...cells[k + 1]] : []))));
       }
+      case 'wire':
+        return wireFrames(f, v, values).filter((fr) => fr.boxes.length).map((fr) => line(true,
+          { t: fr.name, b: true },
+          ...(fr.warn ? [{ t: ` (${tr('review')})`, warn: true }] : []),
+          { t: `: ${readingOrder(fr.boxes).map((b) => [tr(`wire_${b.kind}`), String(b.label ?? '').trim()].filter(Boolean).join(' ')).join(', ')}` }));
       default: return [];
     }
   }
 
-  /** The whole document: { title, steps: [{ title, cards: [{ id, title, lines, memo }] }] }. */
+  /**
+   * The whole document: { title, steps: [{ title, cards: [{ id, title, lines, memo, wires? }] }] }.
+   * wires: a card's wireframes with boxes, for the page to draw.
+   */
   function doc(steps, project, text) {
     const values = project.data.values || {};
     return {
       title: project.title,
       steps: steps.filter((s) => s.cards.length).map((s) => ({
         title: text.L(s.title),
-        cards: s.cards.map((c) => ({
-          id: c.id,
-          title: text.L(c.title),
-          lines: c.fields.flatMap((f) => answerLines(f, values[c.id]?.[f.id], values, text)),
-          memo: String(project.data.memos?.[c.id] ?? '').trim(),
-        })),
+        cards: s.cards.map((c) => {
+          const wires = c.fields.filter((f) => f.type === 'wire')
+            .flatMap((f) => wireFrames(f, values[c.id]?.[f.id], values)).filter((fr) => fr.boxes.length);
+          return {
+            id: c.id,
+            title: text.L(c.title),
+            lines: c.fields.flatMap((f) => answerLines(f, values[c.id]?.[f.id], values, text)),
+            memo: String(project.data.memos?.[c.id] ?? '').trim(),
+            ...(wires.length && { wires }),
+          };
+        }),
       })),
     };
   }
@@ -287,5 +370,8 @@
     return Boolean(p && p.updatedAt !== seenAt);
   }
 
-  root.GddLogic = { activeSteps, changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate, aiCards, applyEdits, answerLines, doc, markdown };
+  root.GddLogic = {
+    activeSteps, changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate,
+    aiCards, applyEdits, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, fitBox, stackBox, frameFor, readingOrder, wireFrames,
+  };
 })(globalThis);

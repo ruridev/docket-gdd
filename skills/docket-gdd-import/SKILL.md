@@ -30,6 +30,7 @@ field has a `type`:
 | `multi` | a list of option `id`s |
 | `yesno` | `true` or `false` |
 | `rows` | a list of rows, at most `max`; each row is an object of its `columns` |
+| `wire` | none: wireframes are drawn in docket-gdd. Put a document's screen layouts in that card's memo |
 
 A column with `pickFrom` (`card.field.column`) picks an item written in another card: write the
 exact text of that item, and fill the card it picks from too. A card with `when` is shown only when

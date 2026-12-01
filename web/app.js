@@ -267,6 +267,7 @@ function fieldHtml(f, v) {
           ${rows.length > (f.min || 1) ? `<button class="icon-btn" type="button" data-act="delItem" data-f="${esc(f.id)}" data-i="${i}" aria-label="${esc(tr('remove'))}" title="${esc(tr('remove'))}">${delIcon}</button>` : '<span></span>'}</div>`).join('')}
         </div>${rows.length < f.max ? `<div><button class="btn btn-sm" type="button" data-act="addItem" data-f="${esc(f.id)}">${esc(tr('add'))}</button></div>` : ''}</div>`;
     }
+    case 'wire': return window.GddWire.fieldHtml(f, v);
     default: return '';
   }
 }
@@ -444,8 +445,12 @@ function reviewHtml(c) {
   };
   return `<div class="notice warn review" role="alert"><strong>${esc(tr('reviewTitle'))}</strong>
     ${half.map((h) => `<div class="review-row"><span>${esc(tr('reviewIncomplete', { row: h.row + 1, name: rowName(h) || '—', cols: colNames(h) }))}</span></div>`).join('')}
-    ${list.map((s) => `<div class="review-row"><span>${esc(tr(s.now ? 'reviewChanged' : 'reviewGone', { row: s.row + 1, seen: s.seen, now: s.now }))}</span>
-      <button class="btn btn-sm" type="button" data-act="confirmRef" data-f="${esc(s.field)}" data-i="${s.row}" data-c="${esc(s.col)}">${esc(tr(s.now ? 'confirm' : 'clearPick'))}</button></div>`).join('')}
+    ${list.map((s) => {
+      const wire = c.fields.find((x) => x.id === s.field)?.type === 'wire';
+      const text = wire ? tr(s.now ? 'wireChanged' : 'wireGone', { seen: s.seen, now: s.now }) : tr(s.now ? 'reviewChanged' : 'reviewGone', { row: s.row + 1, seen: s.seen, now: s.now });
+      return `<div class="review-row"><span>${esc(text)}</span>
+      <button class="btn btn-sm" type="button" data-act="confirmRef" data-f="${esc(s.field)}" data-i="${s.row}" data-c="${esc(s.col)}">${esc(tr(s.now ? 'confirm' : wire ? 'wireDrop' : 'clearPick'))}</button></div>`;
+    }).join('')}
   </div>`;
 }
 
@@ -500,7 +505,7 @@ function renderPreview() {
   }
   const d = currentDoc();
   const body = d.steps.map((s, i) => `<h2>${i + 1}. ${esc(s.title)}</h2>${s.cards.map((c) => `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(c.title)}</h3>
-    ${c.lines.length ? linesHtml(c.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}${c.memo ? `<p class="doc-memo">${esc(c.memo)}</p>` : ''}</section>`).join('')}`).join('');
+    ${c.wires ? c.wires.map(window.GddWire.figure).join('') : c.lines.length ? linesHtml(c.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}${c.memo ? `<p class="doc-memo">${esc(c.memo)}</p>` : ''}</section>`).join('')}`).join('');
   $('#preview').innerHTML = `<div class="preview-head"><h2 class="pane-title">${esc(tr('preview'))}</h2>
     <button class="btn btn-sm" type="button" data-act="aiReview" title="${esc(tr('aiReviewHelp'))}"${ui.reviewing || ui.batch ? ' disabled' : ''}>${esc(tr(ui.reviewing ? 'aiReviewing' : 'aiReview'))}</button>
     ${ui.batch ? `<button class="btn btn-sm btn-primary" type="button" disabled>${esc(tr('applyingAll', { done: ui.batch.done, total: ui.batch.total }))}</button>`
@@ -565,14 +570,16 @@ function refreshNotices() {
   (form.querySelector('.context') || form.querySelector('.example')).insertAdjacentHTML('afterend', reviewHtml(c) + suggestHtml(c));
 }
 
-// Accept the picked item as it is now, or clear a pick whose item is gone.
+// Accept the picked item as it is now, or clear a pick whose item is gone. A wireframe whose screen
+// is gone is removed with it.
 function confirmRef(fid, i, cid) {
   const c = cardById(ui.card);
   const f = c.fields.find((x) => x.id === fid);
-  const col = f.columns.map(column).find((x) => x.id === cid);
+  const ref = f.type === 'wire' ? f.ref : f.columns.map(column).find((x) => x.id === cid).ref;
   const row = cur.data.values[c.id][fid][i];
-  const now = window.GddLogic.refNow(cur.data.values, col.ref, row[cid]);
-  row[cid] = now ? { i: row[cid].i, seen: now } : null;
+  const now = window.GddLogic.refNow(cur.data.values, ref, row[cid]);
+  if (f.type === 'wire' && !now) cur.data.values[c.id][fid].splice(i, 1);
+  else row[cid] = now ? { i: row[cid].i, seen: now } : null;
   scheduleSave();
   render();
 }

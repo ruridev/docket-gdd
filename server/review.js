@@ -114,7 +114,8 @@ Answer with edits. Each edit gives a card id, a field id and the field's complet
 - text: a string, one line.
 - list: an array of strings.
 - one: one option id. multi: an array of option ids. yesno: true or false.
-- rows: an array of objects keyed by column id, every row included: copy the rows you keep exactly. A column with pickFrom (card.field.column) takes the exact text of an item there, including items your other edits add.
+- rows: an array of objects keyed by column id, every row included: copy the rows you keep exactly. A column with pickFrom (card.field.column) takes the exact text of an item there, including items your other edits add. An optional column may be left empty.
+- wire: wireframes the designer draws by hand. Never edit them; leave them out of your edits.
 Leave every other field alone. Keep each field within its max. Write new text in ${LANGS[lang] || LANGS.en}, short and in the designer's own tone.
 summary: one sentence in the same language saying what you changed.
 

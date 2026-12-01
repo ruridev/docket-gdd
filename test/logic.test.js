@@ -45,6 +45,7 @@ test('editing, removing or moving the picked item asks for review, and confirmin
 });
 
 test('links are not required until there are two systems', () => {
+  assert.equal(status(links, { systems: { rows: [] } }), 'empty'); // no systems yet: nothing is done here either
   const values = { systems: { rows: [{ name: 'Map' }] } };
   assert.equal(status(links, values), 'done');
   values.systems.rows.push({ name: 'Shop' });
@@ -211,4 +212,94 @@ test('a card with `when` shows only while that step 1 trait is answered yes', ()
   assert.deepEqual(ids({ traits: { economy: false } }), ['detail']);
   assert.deepEqual(ids({}), ['detail']); // not answered yet
   assert.equal(steps[0].cards.length, 2); // the rail is left alone
+});
+
+// ---------- wireframes ----------
+const SCREENS = { card: 'screens', field: 'rows', col: 'name' };
+const wireCards = [
+  { id: 'screens', fields: [{ id: 'rows', type: 'rows', required: true, columns: [['name', 'Name'], ['does', 'Does']] }] },
+  { id: 'wires', fields: [{ id: 'frames', type: 'wire', required: true, ref: SCREENS }] },
+];
+const twoScreens = { rows: [{ name: 'Title', does: 'Start' }, { name: 'Shop', does: 'Buy' }] };
+const box = (kind, label, x = 0, y = 0, w = 4, h = 2) => ({ kind, label, x, y, w, h });
+
+test('a box snaps to the grid, stays inside the frame, and keeps a known kind and a short label', () => {
+  const { fitBox, wireSize, wirePortrait, WIRE } = globalThis.GddLogic;
+  const wide = wireSize({ portrait: false });
+  const tall = wireSize({ portrait: true });
+  assert.deepEqual(wide, { w: WIRE.long, h: WIRE.short });
+  assert.deepEqual(tall, { w: WIRE.short, h: WIRE.long });
+  assert.deepEqual(fitBox({ kind: 'button', label: ' Start ', x: 3.4, y: 1.6, w: 4.5, h: 0.2 }, wide), { kind: 'button', label: 'Start', x: 3, y: 2, w: 5, h: 1 });
+  assert.deepEqual(fitBox(box('text', 'A', 30, 17, 6, 4), wide), box('text', 'A', wide.w - 6, wide.h - 4, 6, 4)); // pushed back inside
+  assert.deepEqual(fitBox(box('area', '', -5, -1, 99, 99), wide), box('area', '', 0, 0, wide.w, wide.h));
+  assert.equal(fitBox(box('rocket', 'x'), wide).kind, 'area');
+  assert.equal(fitBox(box('text', 'y'.repeat(WIRE.maxLabel + 5)), wide).label.length, WIRE.maxLabel);
+  assert.equal(wirePortrait({ audience: { platforms: ['mobile'] } }), true);
+  assert.equal(wirePortrait({ audience: { platforms: ['mobile', 'pc'] } }), false);
+  assert.equal(wirePortrait({}), false);
+});
+
+test('a box moves to the front or the back of the others, so a later background can sit behind them', () => {
+  const { stackBox } = globalThis.GddLogic;
+  const boxes = [box('button', 'A'), box('text', 'B'), box('image', 'Background')];
+  assert.deepEqual(stackBox(boxes, 2, false).boxes.map((b) => b.label), ['Background', 'A', 'B']);
+  assert.equal(stackBox(boxes, 2, false).k, 0);
+  assert.deepEqual(stackBox(boxes, 0, true).boxes.map((b) => b.label), ['B', 'Background', 'A']);
+  assert.equal(stackBox(boxes, 0, true).k, 2);
+  assert.deepEqual(boxes.map((b) => b.label), ['A', 'B', 'Background']); // the input is left as it was
+  assert.deepEqual(stackBox(boxes, 7, true), { boxes, k: 7 }); // no such box: nothing moves
+});
+
+test('wireframes are done when every listed screen has one with a box, and need review when a screen changes', () => {
+  const { status, stale, isFilled } = globalThis.GddLogic;
+  const [, wires] = wireCards;
+  const f = wires.fields[0];
+  assert.equal(status(wires, { screens: { rows: [] } }), 'empty'); // no screens yet
+  const one = { screens: twoScreens, wires: { frames: [{ screen: { i: 0, seen: 'Title' }, boxes: [box('button', 'Start')] }] } };
+  assert.equal(status(wires, one), 'empty'); // Shop has no wireframe
+  const both = { ...one, wires: { frames: [...one.wires.frames, { screen: { i: 1, seen: 'Shop' }, boxes: [] }] } };
+  assert.equal(isFilled(f, both.wires.frames, both), false); // a wireframe with no box does not count
+  both.wires.frames[1].boxes.push(box('list', 'Items'));
+  assert.equal(status(wires, both), 'done');
+
+  const renamed = { ...both, screens: { rows: [{ name: 'Title screen', does: 'Start' }, twoScreens.rows[1]] } };
+  assert.equal(status(wires, renamed), 'review');
+  assert.deepEqual(stale(wires, renamed), [{ field: 'frames', row: 0, col: 'screen', seen: 'Title', now: 'Title screen' }]);
+  const gone = { ...both, screens: { rows: [twoScreens.rows[0]] } };
+  assert.deepEqual(stale(wires, gone), [{ field: 'frames', row: 1, col: 'screen', seen: 'Shop', now: '' }]);
+});
+
+test('wireframes go into the document as text per screen, in screen order, and as frames to draw', () => {
+  const { doc, markdown, aiCards } = globalThis.GddLogic;
+  const steps = [{ title: 'Screens', cards: wireCards.map((c) => ({ ...c, title: c.id })) }];
+  const values = {
+    screens: twoScreens,
+    wires: { frames: [
+      { screen: { i: 1, seen: 'Shop' }, portrait: true, boxes: [box('list', 'Items', 0, 4), box('text', 'Shop', 0, 0)] },
+      { screen: { i: 0, seen: 'Title' }, boxes: [box('button', 'Start', 2, 8), box('image', '', 0, 0, 32, 6)] },
+    ] },
+  };
+  const text = { L: (x) => x, tr: (k) => ({ wire_button: 'Button', wire_image: 'Picture', wire_list: 'List', wire_text: 'Text' }[k] ?? k) };
+  const d = doc(steps, { title: 'Mail cat', data: { values, memos: {} } }, text);
+  const card = d.steps[0].cards[1];
+  assert.deepEqual(card.lines.map((l) => l.segs.map((s) => s.t).join('')), ['Title: Picture, Button Start', 'Shop: Text Shop, List Items']);
+  assert.deepEqual(card.wires.map((w) => [w.name, w.portrait, w.boxes.length]), [['Title', false, 2], ['Shop', true, 2]]);
+  assert.equal(d.steps[0].cards[0].wires, undefined);
+  assert.match(markdown(d, text), /- \*\*Title\*\*: Picture, Button Start/);
+
+  const seen = aiCards(steps, values, (x) => x)[1].fields[0];
+  assert.equal(seen.pickFrom, 'screens.rows.name');
+  assert.deepEqual(seen.value[1], { screen: 'Title', portrait: false, boxes: [box('button', 'Start', 2, 8), box('image', '', 0, 0, 32, 6)] });
+});
+
+test('an optional column may stay empty: the row still counts and is not half filled', () => {
+  const { status, incomplete, isFilled } = globalThis.GddLogic;
+  const card = { id: 'screens', fields: [{ id: 'rows', type: 'rows', required: true,
+    columns: [['name', 'Name'], ['does', 'Does'], ['system', 'System', { ref: { card: 'systems', field: 'rows', col: 'name' }, optional: true }]] }] };
+  const values = { systems: { rows: [{ name: 'Shop' }] }, screens: { rows: [{ name: 'Title', does: 'Start the game' }, {}] } };
+  assert.equal(isFilled(card.fields[0], values.screens.rows, values), true);
+  assert.deepEqual(incomplete(card, values), []);
+  assert.equal(status(card, values), 'done');
+  values.screens.rows.push({ system: { i: 0, seen: 'Shop' } }); // only the optional cell: still half filled
+  assert.deepEqual(incomplete(card, values), [{ field: 'rows', row: 2, missing: ['name', 'does'] }]);
 });

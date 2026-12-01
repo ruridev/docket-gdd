@@ -2,9 +2,11 @@
 // app.js falls back to it. Field types:
 //   text: one line          list: one line per item (min..max)     one: pick one option
 //   multi: pick any options  rows: repeated rows of short columns   yesno: yes or no
+//   wire: a wireframe of boxes for each item of its { ref } (wire.js)
 // A text field or a rows column with `long` is still one line, but its box wraps and grows.
 // A field may have a hint: one line shown under its label. A rows column may have { ref }: it
-// picks an item of another card's field instead of taking text (see logic.js). A card may list
+// picks an item of another card's field instead of taking text (see logic.js), and `optional`:
+// a row is complete without it. A card may list
 // `context`: earlier cards whose answers are shown above it, as material to write from.
 // A card's status (done, empty, needs review) comes from logic.js.
 window.RAIL = {
@@ -214,6 +216,59 @@ window.RAIL = {
               id: 'rows', type: 'rows', required: true, min: 1, max: 20,
               columns: [['item', { ko: '항목' }], ['way', { ko: '들어옴/나감' }], ['amount', { ko: '대략 금액' }], ['often', { ko: '얼마나 자주' }]],
             },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'ui',
+      title: { ko: '화면과 흐름' },
+      cards: [
+        {
+          id: 'screens',
+          title: { ko: '화면 목록' },
+          question: { ko: '플레이어가 보게 되는 화면은 무엇이 있나요?' },
+          help: { ko: '타이틀, 메인 화면, 메뉴, 상점처럼 플레이어가 오가는 화면을 적어요. 화면마다 거기서 하는 일을 적고, 그 화면이 어느 시스템을 쓰는지 고르면 시스템은 있는데 쓸 화면이 없는 곳이 보여요. 타이틀이나 설정처럼 시스템과 상관없는 화면은 시스템을 비워 둬도 돼요.' },
+          example: { ko: '상점 · 하는 일: 부품을 고르고 산다 · 쓰는 시스템: 도구와 기계 구매' },
+          context: ['systems', 'loop'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 20,
+              columns: [
+                ['name', { ko: '화면 이름' }],
+                ['does', { ko: '하는 일' }, { long: true }],
+                ['system', { ko: '쓰는 시스템 (없으면 비움)' }, { ref: { card: 'systems', field: 'rows', col: 'name' }, optional: true }],
+              ],
+            },
+          ],
+        },
+        {
+          id: 'flow',
+          title: { ko: '화면 흐름' },
+          question: { ko: '어느 화면에서 무엇을 하면 어느 화면으로 가나요?' },
+          help: { ko: '화면 사이를 오가는 길을 한 줄에 하나씩 적어요. 모든 화면에 들어오는 길과 나가는 길이 있는지 보면, 들어갈 수 없거나 빠져나올 수 없는 화면이 보여요.' },
+          example: { ko: '타이틀 · 무엇을 하면: 시작 버튼을 누른다 · 가는 화면: 공방' },
+          context: ['screens'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 40, optionalBelow: 2,
+              columns: [
+                ['from', { ko: '있는 화면' }, { ref: { card: 'screens', field: 'rows', col: 'name' } }],
+                ['action', { ko: '무엇을 하면' }, { long: true }],
+                ['to', { ko: '가는 화면' }, { ref: { card: 'screens', field: 'rows', col: 'name' } }],
+              ],
+            },
+          ],
+        },
+        {
+          id: 'wires',
+          title: { ko: '와이어프레임' },
+          question: { ko: '화면마다 무엇이 어디에 놓이나요?' },
+          help: { ko: '화면 목록의 화면마다 간단한 상자로 배치를 그려요. 빈 곳을 끌면 상자가 생기고, 상자를 끌면 옮겨지고, 오른쪽 아래 모서리를 끌면 크기가 바뀌어요. 상자를 고르면 종류와 이름표를 바꿀 수 있어요. 예쁘게 그릴 필요는 없어요. 무엇이 어디쯤 있는지만 보이면 돼요.' },
+          example: { ko: '상점 · 위: 글자 "상점" · 왼쪽: 목록 "살 수 있는 부품" · 오른쪽: 그림 "고른 부품" · 아래: 버튼 "사기"' },
+          context: ['screens'],
+          fields: [
+            { id: 'frames', type: 'wire', required: true, ref: { card: 'screens', field: 'rows', col: 'name' } },
           ],
         },
       ],
