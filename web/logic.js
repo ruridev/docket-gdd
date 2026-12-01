@@ -273,11 +273,17 @@
     return out.join('\n') + '\n';
   }
 
+  /** The rail as this design sees it: cards with `when` only while that step 1 trait is answered yes. */
+  function activeSteps(steps, values) {
+    const traits = values?.traits || {};
+    return steps.map((s) => ({ ...s, cards: s.cards.filter((c) => !c.when || traits[c.when] === true) }));
+  }
+
   /** True when the project list says the file is newer than the copy on screen (seenAt: its updatedAt). */
   function changedElsewhere(list, id, seenAt) {
     const p = (list || []).find((x) => x.id === id);
     return Boolean(p && p.updatedAt !== seenAt);
   }
 
-  root.GddLogic = { changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate, aiCards, applyEdits, answerLines, doc, markdown };
+  root.GddLogic = { activeSteps, changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate, aiCards, applyEdits, answerLines, doc, markdown };
 })(globalThis);

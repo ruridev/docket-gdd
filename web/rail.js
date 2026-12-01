@@ -149,5 +149,73 @@ window.RAIL = {
         },
       ],
     },
+    {
+      id: 'content',
+      title: { ko: '콘텐츠와 수치' },
+      cards: [
+        {
+          id: 'detail',
+          title: { ko: '시스템 상세' },
+          question: { ko: '각 시스템에서 플레이어는 어떤 순서로 무엇을 하나요?' },
+          help: { ko: '2단계의 "하는 일"이 무엇을 하는 시스템인지였다면, 여기는 그 시스템을 실제로 만들 수 있을 만큼 자세히 적는 곳이에요. 플레이어가 하는 순서, 성공과 실패를 가르는 기준, 예외를 적어 보세요. 단순한 시스템은 건너뛰어도 돼요.' },
+          example: { ko: '배달 의뢰 · 순서와 규칙: ①게시판에서 의뢰를 고른다 ②지도에 목적지가 표시된다 ③제한 시간 안에 도착하면 성공, 넘기면 보수가 절반이 된다' },
+          context: ['systems'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 12,
+              columns: [['system', { ko: '시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }], ['how', { ko: '순서와 규칙' }]],
+            },
+          ],
+        },
+        {
+          id: 'items',
+          title: { ko: '콘텐츠 목록' },
+          question: { ko: '게임에는 어떤 것들이 나오나요?' },
+          help: { ko: '플레이어가 얻고, 쓰고, 사는 것들(아이템, 도구, 재료, 장소, 캐릭터…)을 적어요. 하나마다 어떻게 얻는지와 어느 시스템에서 쓰는지를 적으면, 얻을 방법이 없는 것이나 쓸 곳이 없는 것이 바로 보여요. 처음부터 다 적지 않아도 돼요. 대표적인 것부터 적어 보세요.' },
+          example: { ko: '자전거 · 종류: 탈것 · 얻는 방법: 상점에서 구매 · 쓰는 시스템: 배달 의뢰' },
+          context: ['systems', 'loop'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 40,
+              columns: [
+                ['name', { ko: '이름' }],
+                ['kind', { ko: '종류' }],
+                ['get', { ko: '얻는 방법' }],
+                ['use', { ko: '쓰는 시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }],
+              ],
+            },
+          ],
+        },
+        {
+          id: 'pacing',
+          title: { ko: '진행 흐름' },
+          question: { ko: '처음부터 엔딩까지, 구간마다 무엇이 열리고 무엇이 어려워지나요?' },
+          help: { ko: '게임을 몇 개의 구간(초반, 중반, 후반이나 "첫 기계를 사기 전"처럼)으로 나눠 보세요. 구간마다 새로 할 수 있게 되는 것과 더 어려워지는 것이 있으면 플레이어가 지루해지지 않아요. 2단계의 엔딩까지 걸리는 시간을 구간에 나눠 적어 보면 각 구간의 길이도 정해져요.' },
+          example: { ko: '초반(1–3시간) · 열리는 것: 동네 배달, 자전거 · 어려워지는 것: 없음(조작 익히기)' },
+          context: ['goal', 'loop'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 8,
+              columns: [['when', { ko: '구간' }], ['opens', { ko: '열리는 것' }], ['harder', { ko: '어려워지는 것' }]],
+            },
+          ],
+        },
+        {
+          id: 'money',
+          when: 'economy',
+          title: { ko: '돈의 흐름' },
+          question: { ko: '돈은 어디서 들어오고 어디로 나가나요? 대략 얼마인가요?' },
+          help: { ko: '1단계에서 경제가 "있음"이라 나타난 카드예요. 돈을 버는 곳과 쓰는 곳을 대략적인 금액과 함께 적어요. 정확하지 않아도 괜찮아요. "수리 1번에 50–100원"처럼 범위로 적고, 버는 속도와 사야 할 것의 값이 엔딩까지의 시간에 맞는지 보면 돼요.' },
+          example: { ko: '배달 보수 · 들어옴/나감: 들어옴 · 대략 금액: 30–80원 · 얼마나 자주: 의뢰 1번마다(약 5분)' },
+          context: ['loop', 'goal', 'items'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 20,
+              columns: [['item', { ko: '항목' }], ['way', { ko: '들어옴/나감' }], ['amount', { ko: '대략 금액' }], ['often', { ko: '얼마나 자주' }]],
+            },
+          ],
+        },
+      ],
+    },
   ],
 };

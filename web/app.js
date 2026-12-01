@@ -50,9 +50,17 @@ function closeModal() { modal = null; $('#modal').innerHTML = ''; }
 
 // ---------- rail ----------
 const L = (o) => (o ? o[lang] ?? o.ko ?? '' : '');
-const STEPS = window.RAIL.steps;
-const CARDS = STEPS.flatMap((s) => s.cards.map((c) => ({ ...c, step: s })));
+// The steps for the open design: cards switched off by a step 1 trait are left out (logic.js
+// activeSteps). Their answers stay saved and come back when the trait is turned on again.
+let STEPS = window.RAIL.steps;
+let CARDS = [];
+function syncRail() {
+  STEPS = window.GddLogic.activeSteps(window.RAIL.steps, cur?.data.values);
+  CARDS = STEPS.flatMap((s) => s.cards.map((c) => ({ ...c, step: s })));
+  if (cur && !cardById(ui.card)) ui.card = 'traits';
+}
 const cardById = (id) => CARDS.find((c) => c.id === id);
+syncRail();
 const values = (cardId) => cur.data.values?.[cardId] || {};
 const { column, refChoices, stale, incomplete } = window.GddLogic;
 const cardStatus = (c) => window.GddLogic.status(c, cur.data.values);
@@ -145,6 +153,7 @@ async function openProject(id) {
   cur.data.memos ||= {};
   const migrated = window.GddLogic.migrate(cur.data);
   try { localStorage.setItem(OPEN_KEY, id); } catch { /* ignore */ }
+  syncRail();
   ui.card = CARDS.find((c) => !cardDone(c))?.id || CARDS[0].id;
   setSaveState('');
   render();
@@ -161,6 +170,7 @@ async function closeProject() {
 
 // ---------- panes ----------
 function render() {
+  syncRail();
   $('#settingsBtn').setAttribute('aria-label', tr('settings'));
   $('#settingsBtn').title = tr('settings');
   $('#hdrMid').innerHTML = cur
@@ -174,6 +184,7 @@ function render() {
 const check = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
 
 function renderSteps() {
+  syncRail();
   if (!cur) {
     $('#steps').innerHTML = `<h2 class="pane-title">${esc(tr('steps'))}</h2><p class="steps-empty">${esc(tr('openOne'))}</p>`;
     return;

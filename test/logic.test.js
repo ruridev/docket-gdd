@@ -189,3 +189,13 @@ test('a project counts as changed elsewhere only when the file is newer than the
   assert.equal(changedElsewhere(list, 'gone', '2026-01-01T00:00:00.000Z'), false); // deleted: nothing to load
   assert.equal(changedElsewhere(undefined, 'a1', 'x'), false);
 });
+
+test('a card with `when` shows only while that step 1 trait is answered yes', () => {
+  const { activeSteps } = globalThis.GddLogic;
+  const steps = [{ id: 's3', title: 'S3', cards: [{ id: 'detail', fields: [] }, { id: 'money', when: 'economy', fields: [] }] }];
+  const ids = (values) => activeSteps(steps, values)[0].cards.map((c) => c.id);
+  assert.deepEqual(ids({ traits: { economy: true } }), ['detail', 'money']);
+  assert.deepEqual(ids({ traits: { economy: false } }), ['detail']);
+  assert.deepEqual(ids({}), ['detail']); // not answered yet
+  assert.equal(steps[0].cards.length, 2); // the rail is left alone
+});
