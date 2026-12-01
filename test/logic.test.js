@@ -151,7 +151,7 @@ test('AI edits are checked per field type, and picks given as text become picks'
     { card: 'systems', field: 'rows', value: JSON.stringify([{ name: 'Jobs', fun: 'Repair' }, { name: 'Workshop', fun: 'Build' }, { name: 'Ghost', fun: 'Nothing like this' }]) },
     { card: 'goal', field: 'length', value: '"h99"' }, // not an option
     { card: 'nope', field: 'x', value: '"y"' },
-    { card: 'goal', field: 'goal', value: 'not json' },
+    { card: 'systems', field: 'rows', value: 'not json' },
   ]);
   assert.equal(r.rejected, 3);
   assert.deepEqual(r.changed, [{ card: 'fun', field: 'rows' }, { card: 'systems', field: 'rows' }]);
@@ -161,6 +161,19 @@ test('AI edits are checked per field type, and picks given as text become picks'
     { name: 'Ghost', fun: null },
   ]);
   assert.equal(values.fun.rows.length, 1); // the input is left alone
+});
+
+test('a text field also takes the AI\'s new value as plain text instead of JSON text', () => {
+  const { applyEdits } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [{ id: 'loop', title: 'Loop', fields: [{ id: 'act', type: 'text' }, { id: 'gain', type: 'text' }, { id: 'again', type: 'text' }] }] }];
+  const values = { loop: { act: 'Repair', gain: 'Bread', again: 'More' } };
+  const r = applyEdits(steps, values, [
+    { card: 'loop', field: 'act', value: 'Repair, then build once a full set (4 kinds) is in the drawer' },
+    { card: 'loop', field: 'gain', value: '87' },
+    { card: 'loop', field: 'again', value: JSON.stringify('Machines') },
+  ]);
+  assert.equal(r.rejected, 0);
+  assert.deepEqual(r.values.loop, { act: 'Repair, then build once a full set (4 kinds) is in the drawer', gain: '87', again: 'Machines' });
 });
 
 test('AI text longer than a field allows is refused, not cut', () => {

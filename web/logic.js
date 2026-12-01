@@ -186,6 +186,8 @@
       const f = cards[e?.card]?.fields.find((x) => x.id === e.field);
       let v;
       try { v = JSON.parse(e.value); } catch { /* not json */ }
+      // The AI sometimes writes a text field's value as plain text instead of JSON text.
+      if (f?.type === 'text' && typeof v !== 'string') v = e.value;
       const val = f ? coerce(f, v) : undefined;
       if (val === undefined) { rejected += 1; continue; }
       (out[e.card] ||= {})[f.id] = val;
