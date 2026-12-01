@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { DATA_DIR, WEB_DIR, portFromArgs } from './paths.js';
 import { createAuth } from './auth.js';
 import { Projects } from './projects.js';
+import { createReviewer } from './review.js';
 
 const PORT = portFromArgs();
 const auth = createAuth({ file: path.join(DATA_DIR, 'auth.json'), cookie: 'docket_gdd_session', header: 'x-docket-gdd' });
@@ -70,6 +71,7 @@ function serveStatic(req, res, pathname) {
 }
 
 const projects = new Projects(path.join(DATA_DIR, 'projects'));
+const reviewer = createReviewer({ bin: process.env.DOCKET_GDD_CLAUDE || 'claude', timeoutMs: Number(process.env.DOCKET_GDD_REVIEW_TIMEOUT) || 180_000 });
 
 const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const allowedOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
@@ -82,6 +84,14 @@ async function handleApi(req, res, url) {
   const signIn = await auth.route(req, res, url.pathname, () => readBody(req));
   if (signIn) return send(res, signIn.status, signIn.body);
   if (!auth.apiUser(req)) return send(res, 401, { error: 'signin' });
+  // AI review of a project's cards, sent by the page (see server/review.js). Nothing is saved here.
+  const rv = url.pathname.match(/^\/api\/projects\/([^/]+)\/review$/);
+  if (rv && req.method === 'POST') {
+    if (!projects.get(rv[1])) return send(res, 404, { error: 'not_found' });
+    const body = (await readBody(req)) || {};
+    const r = await reviewer.review(body.cards, body.lang);
+    return send(res, r.status, r.body);
+  }
   const r = await projects.route(req, url.pathname, () => readBody(req));
   return r ? send(res, r.status, r.body) : send(res, 404, { error: 'not_found' });
 }

@@ -1,6 +1,10 @@
 // Screen text in three languages. {name} style placeholders are filled by tr().
 window.I18N = {
   ko: {
+    aiReview: 'AI 검토', aiReviewing: '검토 중…', aiReviewHelp: '이 PC의 claude CLI로 기획서 전체를 검토합니다. 기획 내용이 claude로 전달되며, AI는 내용을 고치지 않고 지적만 합니다.',
+    aiTitle: 'AI 검토 · {t}', aiCount: 'AI 지적 {n}개', aiDone: 'AI 검토 끝: 지적 {n}개', aiNone: 'AI 검토 끝: 지적 없음',
+    kind_missing: '빠짐', kind_mismatch: '질문과 안 맞음', kind_conflict: '다른 칸과 충돌', kind_unclear: '모호함', suggestion: '제안', resolved: '반영했음', ignore: '무시',
+    err_cli_missing: 'claude CLI를 찾지 못했습니다. Claude Code를 설치하고 PATH에 있는지 확인하세요.', err_busy: '이미 검토 중입니다.', err_timeout: '검토가 3분 안에 끝나지 않았습니다.', err_review_failed: 'AI 검토에 실패했습니다. 잠시 뒤 다시 시도해 주세요.',
     context: '앞에서 쓴 내용',
     dismiss: "'{name}'은(는) 이미 다른 이름으로 있음 (후보에서 빼기)",
     print: '인쇄', printHelp: '기획서만 인쇄합니다. 인쇄 창에서 PDF로 저장할 수도 있습니다.', exportMdHelp: '기획서를 Markdown 파일로 내려받습니다.',
@@ -23,6 +27,10 @@ window.I18N = {
     resetHelp: '비밀번호를 잊었다면 이 PC에서 아래 명령을 실행하세요. 계정만 지워지고 데이터는 그대로이며, 다시 열면 계정을 새로 만들 수 있습니다.',
   },
   ja: {
+    aiReview: 'AI レビュー', aiReviewing: 'レビュー中…', aiReviewHelp: 'この PC の claude CLI で企画書全体をレビューします。企画の内容が claude に渡され、AI は内容を直さず指摘だけします。',
+    aiTitle: 'AI レビュー · {t}', aiCount: 'AI の指摘 {n} 件', aiDone: 'AI レビュー完了: 指摘 {n} 件', aiNone: 'AI レビュー完了: 指摘なし',
+    kind_missing: '不足', kind_mismatch: '質問とずれている', kind_conflict: '他の項目と矛盾', kind_unclear: 'あいまい', suggestion: '提案', resolved: '反映した', ignore: '無視',
+    err_cli_missing: 'claude CLI が見つかりません。Claude Code をインストールし、PATH にあるか確認してください。', err_busy: 'すでにレビュー中です。', err_timeout: 'レビューが 3 分以内に終わりませんでした。', err_review_failed: 'AI レビューに失敗しました。しばらくしてからもう一度お試しください。',
     context: 'これまでに書いた内容',
     dismiss: '「{name}」は別の名前ですでにある (候補から外す)',
     print: '印刷', printHelp: '企画書だけを印刷します。印刷画面で PDF として保存することもできます。', exportMdHelp: '企画書を Markdown ファイルでダウンロードします。',
@@ -45,6 +53,10 @@ window.I18N = {
     resetHelp: 'パスワードを忘れたときは、この PC で次のコマンドを実行してください。アカウントだけが消え、データはそのままです。開き直すとアカウントを作り直せます。',
   },
   en: {
+    aiReview: 'AI review', aiReviewing: 'Reviewing…', aiReviewHelp: 'Reviews the whole document with the claude CLI on this PC. The design is sent to claude; the AI only points things out and changes nothing.',
+    aiTitle: 'AI review · {t}', aiCount: '{n} AI findings', aiDone: 'AI review done: {n} findings', aiNone: 'AI review done: nothing found',
+    kind_missing: 'Missing', kind_mismatch: "Doesn't fit the question", kind_conflict: 'Conflicts with another card', kind_unclear: 'Unclear', suggestion: 'Suggestion', resolved: 'Done', ignore: 'Ignore',
+    err_cli_missing: "Can't find the claude CLI. Install Claude Code and make sure it is on PATH.", err_busy: 'A review is already running.', err_timeout: "The review didn't finish within 3 minutes.", err_review_failed: 'The AI review failed. Try again in a moment.',
     context: 'What you wrote earlier',
     dismiss: 'Already there under another name (hide "{name}")',
     print: 'Print', printHelp: 'Prints the document only. The print dialog can also save it as PDF.', exportMdHelp: 'Downloads the document as a Markdown file.',

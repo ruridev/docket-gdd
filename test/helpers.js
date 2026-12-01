@@ -18,11 +18,11 @@ export function freePort() {
 export const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `docket-gdd-${name}-`));
 
 /** Starts the server; returns { base, call, stop, dataDir }. call() is signed in. */
-export async function startServer({ dataDir = tmpDir('data') } = {}) {
+export async function startServer({ dataDir = tmpDir('data'), env = {} } = {}) {
   const port = await freePort();
   const proc = spawn(process.execPath, ['server/index.js', `--port=${port}`], {
     cwd: ROOT,
-    env: { ...process.env, DOCKET_GDD_DATA: dataDir },
+    env: { ...process.env, DOCKET_GDD_DATA: dataDir, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';

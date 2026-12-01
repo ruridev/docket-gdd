@@ -162,6 +162,14 @@ a.icon-btn { color: var(--muted); }
 .notice { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); font-size: 13px; }
 .notice.warn { border-color: var(--warn); }
 .notice.warn strong { color: var(--warn); }
+.notice.ai { border-color: var(--accent); }
+.notice.ai > strong { color: var(--accent); }
+.ai-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding-top: 6px; border-top: 1px solid var(--lane); }
+.ai-text { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
+.ai-kind { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent); }
+.ai-sg { margin-top: 2px; color: var(--muted); }
+.ai-act { display: flex; gap: 4px; }
+.ai-n { flex: none; font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); }
 .review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
 .suggest { display: flex; flex-direction: column; gap: 6px; }
 .context { border: 1px solid var(--border); border-radius: 6px; background: var(--panel); padding: 6px 12px; font-size: 13px; }

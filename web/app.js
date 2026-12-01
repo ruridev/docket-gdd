@@ -17,7 +17,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let modal = null; // { type: 'settings' | 'rename' | 'delete', ... }
 let projects = null; // [{ id, title, updatedAt }]
 let cur = null; // the open project: { id, title, data: { values: { card: { field: value } }, memos: { card: text } } }
-const ui = { card: '' };
+const ui = { card: '', reviewing: false };
 const OPEN_KEY = 'docket-gdd-open';
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
@@ -140,7 +140,7 @@ function renderSteps() {
       ${s.cards.map((c) => {
         const st = cardStatus(c);
         return `<button type="button" class="card-btn${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"${ui.card === c.id ? ' aria-current="step"' : ''}>
-          <span class="mark ${st}" title="${esc(tr(st))}">${st === 'done' ? check : st === 'review' ? '!' : ''}</span><span class="nm">${esc(L(c.title))}</span></button>`;
+          <span class="mark ${st}" title="${esc(tr(st))}">${st === 'done' ? check : st === 'review' ? '!' : ''}</span><span class="nm">${esc(L(c.title))}</span>${aiCount(c.id) ? `<span class="ai-n" title="${esc(tr('aiCount', { n: aiCount(c.id) }))}">AI ${aiCount(c.id)}</span>` : ''}</button>`;
       }).join('')}
     </section>`;
   }).join('');
@@ -158,6 +158,7 @@ function renderWork() {
     <p class="help">${esc(L(c.help))}</p>
     <div class="example"><span class="example-l">${esc(tr('example'))}</span><p>${esc(L(c.example))}</p></div>
     ${contextHtml(c)}
+    ${aiHtml(c)}
     ${reviewHtml(c)}
     ${suggestHtml(c)}
     ${c.fields.map((f) => fieldHtml(f, v[f.id])).join('')}
@@ -216,6 +217,49 @@ function cellHtml(f, col, cell, i) {
   const on = Number.isInteger(cell?.i) ? cell.i : -1;
   return `<select class="in" ${attrs}><option value="">${esc(tr(choices.length ? 'pick' : 'nothingToPick'))}</option>
     ${choices.map((ch) => `<option value="${ch.i}"${ch.i === on ? ' selected' : ''}>${esc(ch.text)}</option>`).join('')}</select>`;
+}
+
+// ---------- AI review ----------
+// The whole design goes to the server, which runs the claude CLI (server/review.js). Findings are
+// kept in the project (data.review) until the user marks each one done or ignored; nothing in the
+// design is changed by them.
+const aiFindings = (cardId) => (cur.data.review?.findings || []).filter((f) => f.card === cardId);
+const aiCount = (cardId) => aiFindings(cardId).length;
+
+async function runReview() {
+  const cards = currentDoc().steps.flatMap((s) => s.cards.map((c) => {
+    const card = cardById(c.id);
+    return {
+      id: c.id, step: s.title, title: c.title, question: L(card.question),
+      answer: c.lines.map((l) => (l.li ? '- ' : '') + l.segs.map((x) => x.t).join('')).join('\n'), memo: c.memo,
+    };
+  }));
+  ui.reviewing = true;
+  renderPreview();
+  const r = await api(`/api/projects/${cur.id}/review`, { method: 'POST', body: { cards, lang } }).catch(() => ({ ok: false, data: {} }));
+  ui.reviewing = false;
+  if (!r.ok) { renderPreview(); return toast(tr(`err_${r.data.error}`) === `err_${r.data.error}` ? tr('err_review_failed') : tr(`err_${r.data.error}`)); }
+  cur.data.review = { at: r.data.at, findings: r.data.findings.map((f, k) => ({ ...f, n: k })) };
+  scheduleSave();
+  render();
+  toast(r.data.findings.length ? tr('aiDone', { n: r.data.findings.length }) : tr('aiNone'));
+}
+
+function dropFinding(n) {
+  cur.data.review.findings = cur.data.review.findings.filter((f) => f.n !== n);
+  scheduleSave();
+  render();
+}
+
+function aiHtml(c) {
+  const list = aiFindings(c.id);
+  if (!list.length) return '';
+  return `<div class="notice ai" role="note"><strong>${esc(tr('aiTitle', { t: new Date(cur.data.review.at).toLocaleString(lang) }))}</strong>
+    ${list.map((f) => `<div class="ai-row">
+      <div class="ai-text"><span class="ai-kind">${esc(tr(`kind_${f.kind}`))}</span> ${esc(f.message)}${f.suggestion ? `<div class="ai-sg"><b>${esc(tr('suggestion'))}</b>: ${esc(f.suggestion)}</div>` : ''}</div>
+      <div class="ai-act"><button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}">${esc(tr('resolved'))}</button><button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}">${esc(tr('ignore'))}</button></div>
+    </div>`).join('')}
+  </div>`;
 }
 
 // Earlier cards' answers, shown as material to write this card from (card.context in rail.js).
@@ -303,6 +347,7 @@ function renderPreview() {
   const body = d.steps.map((s, i) => `<h2>${i + 1}. ${esc(s.title)}</h2>${s.cards.map((c) => `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(c.title)}</h3>
     ${c.lines.length ? linesHtml(c.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}${c.memo ? `<p class="doc-memo">${esc(c.memo)}</p>` : ''}</section>`).join('')}`).join('');
   $('#preview').innerHTML = `<div class="preview-head"><h2 class="pane-title">${esc(tr('preview'))}</h2>
+    <button class="btn btn-sm" type="button" data-act="aiReview" title="${esc(tr('aiReviewHelp'))}"${ui.reviewing ? ' disabled' : ''}>${esc(tr(ui.reviewing ? 'aiReviewing' : 'aiReview'))}</button>
     <button class="btn btn-sm" type="button" data-act="exportMd" title="${esc(tr('exportMdHelp'))}">${dlIcon}Markdown</button>
     <button class="btn btn-sm" type="button" data-act="print" title="${esc(tr('printHelp'))}">${printIcon}${esc(tr('print'))}</button></div>
     <article class="doc"><h1>${esc(d.title)}</h1>${body}</article>`;
@@ -503,6 +548,8 @@ document.addEventListener('click', async (e) => {
       return refreshNotices();
     }
     case 'exportMd': return exportMarkdown();
+    case 'aiReview': return runReview();
+    case 'dropFinding': return dropFinding(Number(d.n));
     case 'print': return window.print();
     case 'confirmDel': {
       const r = await api(`/api/projects/${modal.id}`, { method: 'DELETE' });
