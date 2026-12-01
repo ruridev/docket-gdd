@@ -1,6 +1,7 @@
 // Screen text in three languages. {name} style placeholders are filled by tr().
 window.I18N = {
   ko: {
+    applyAll: '모두 반영 ({n})', applyingAll: '반영 중 {done} / {total}', applyAllHelp: '아직 반영하지 않은 지적을 하나씩 차례로 AI가 고칩니다. 지적마다 바뀐 내용과 되돌리기가 남습니다.', applyAllDone: '{n}개 반영했습니다. 고치지 못한 지적 {m}개.',
     apply: '반영', applying: '반영 중…', applyHelp: 'AI가 이 지적대로 칸 내용을 고칩니다. 바뀐 내용을 보여 주고, 되돌릴 수 있습니다.', fixApplied: '반영함', undo: '되돌리기', ok: '확인',
     fixDone: '반영했습니다. 바뀐 내용을 확인해 주세요.', fixPartly: '반영했습니다. AI가 낸 값 중 칸 규칙에 맞지 않는 것은 뺐습니다.', fixNone: 'AI가 고칠 내용을 내지 못했습니다. 직접 고쳐 주세요.',
     undoConfirm: '반영한 뒤 이 칸을 직접 더 고쳤습니다. 되돌리면 그 수정도 사라집니다. 되돌릴까요?',
@@ -30,6 +31,7 @@ window.I18N = {
     resetHelp: '비밀번호를 잊었다면 이 PC에서 아래 명령을 실행하세요. 계정만 지워지고 데이터는 그대로이며, 다시 열면 계정을 새로 만들 수 있습니다.',
   },
   ja: {
+    applyAll: 'すべて反映 ({n})', applyingAll: '反映中 {done} / {total}', applyAllHelp: 'まだ反映していない指摘を、AI が一つずつ順に直します。指摘ごとに変わった内容と元に戻すが残ります。', applyAllDone: '{n} 件反映しました。直せなかった指摘 {m} 件。',
     apply: '反映', applying: '反映中…', applyHelp: 'AI がこの指摘どおりに項目を直します。変わった内容を表示し、元に戻せます。', fixApplied: '反映済み', undo: '元に戻す', ok: '確認',
     fixDone: '反映しました。変わった内容を確認してください。', fixPartly: '反映しました。AI の値のうち項目の規則に合わないものは除きました。', fixNone: 'AI が直す内容を出せませんでした。手で直してください。',
     undoConfirm: '反映した後にこの項目をさらに直しています。元に戻すとその変更も消えます。元に戻しますか？',
@@ -59,6 +61,7 @@ window.I18N = {
     resetHelp: 'パスワードを忘れたときは、この PC で次のコマンドを実行してください。アカウントだけが消え、データはそのままです。開き直すとアカウントを作り直せます。',
   },
   en: {
+    applyAll: 'Apply all ({n})', applyingAll: 'Applying {done} / {total}', applyAllHelp: 'The AI fixes every finding not applied yet, one after another. Each keeps its changes and Undo.', applyAllDone: 'Applied {n}. {m} could not be fixed.',
     apply: 'Apply', applying: 'Applying…', applyHelp: 'The AI changes the answers to fix this. You see what changed and can undo it.', fixApplied: 'Applied', undo: 'Undo', ok: 'OK',
     fixDone: 'Applied. Check what changed.', fixPartly: "Applied. Values that didn't fit the fields were left out.", fixNone: "The AI didn't come up with a change. Please fix it yourself.",
     undoConfirm: 'You edited these answers after the fix. Undoing also drops those edits. Undo?',

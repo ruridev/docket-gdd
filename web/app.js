@@ -17,7 +17,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let modal = null; // { type: 'settings' | 'rename' | 'delete', ... }
 let projects = null; // [{ id, title, updatedAt }]
 let cur = null; // the open project: { id, title, data: { values: { card: { field: value } }, memos: { card: text } } }
-const ui = { card: '', reviewing: false, fixing: -1 };
+const ui = { card: '', reviewing: false, fixing: -1, batch: null }; // batch: { done, total } while applying all
 const OPEN_KEY = 'docket-gdd-open';
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
@@ -225,6 +225,7 @@ function cellHtml(f, col, cell, i) {
 // design is changed by them.
 const aiFindings = (cardId) => (cur.data.review?.findings || []).filter((f) => f.card === cardId);
 const aiCount = (cardId) => aiFindings(cardId).filter((f) => !f.applied).length;
+const pendingCount = () => (cur.data.review?.findings || []).filter((f) => !f.applied).length;
 const findingOf = (n) => cur.data.review.findings.find((f) => f.n === n);
 const aiErr = (code) => (tr(`err_${code}`) === `err_${code}` ? tr('err_review_failed') : tr(`err_${code}`));
 
@@ -260,7 +261,7 @@ function lineDiff(before, after) {
 
 // [Apply]: the AI proposes new values for the fields the finding needs, the page checks them against
 // the rail (logic.js applyEdits) and applies them at once. The finding keeps the old values for [Undo].
-async function applyFix(n) {
+async function applyFix(n, quiet = false) {
   const f = findingOf(n);
   ui.fixing = n;
   render();
@@ -268,9 +269,9 @@ async function applyFix(n) {
   const finding = { card: f.card, kind: f.kind, message: f.message, ...(f.suggestion && { suggestion: f.suggestion }) };
   const r = await api(`/api/projects/${cur.id}/fix`, { method: 'POST', body: { cards, finding, lang } }).catch(() => ({ ok: false, data: {} }));
   ui.fixing = -1;
-  if (!r.ok) { render(); return toast(aiErr(r.data.error)); }
+  if (!r.ok) { render(); toast(aiErr(r.data.error)); return 'error'; }
   const res = window.GddLogic.applyEdits(STEPS, cur.data.values, r.data.edits);
-  if (!res.changed.length) { render(); return toast(tr('fixNone')); }
+  if (!res.changed.length) { render(); if (!quiet) toast(tr('fixNone')); return 'none'; }
   const changes = res.changed.map(({ card, field }) => {
     const c = cardById(card);
     const fd = c.fields.find((x) => x.id === field);
@@ -284,7 +285,27 @@ async function applyFix(n) {
   f.applied = { summary: r.data.summary, changes };
   scheduleSave();
   render();
-  toast(res.rejected ? tr('fixPartly') : tr('fixDone'));
+  if (!quiet) toast(res.rejected ? tr('fixPartly') : tr('fixDone'));
+  return 'done';
+}
+
+// [Apply all]: every finding not yet applied, one after another, so each fix sees the ones before
+// it. Each keeps its own changes and Undo. Stops at the first error (the CLI missing, a timeout…).
+async function applyAll() {
+  const ns = (cur.data.review?.findings || []).filter((f) => !f.applied).map((f) => f.n);
+  ui.batch = { done: 0, total: ns.length };
+  let applied = 0;
+  for (const n of ns) {
+    renderPreview();
+    const r = await applyFix(n, true);
+    if (r === 'error') break;
+    if (r === 'done') applied += 1;
+    ui.batch.done += 1;
+  }
+  const skipped = ui.batch.done - applied;
+  ui.batch = null;
+  render();
+  toast(tr('applyAllDone', { n: applied, m: skipped }));
 }
 
 // Puts the fields back as they were before the fix. If they were edited since, asks first.
@@ -319,7 +340,7 @@ function aiHtml(c) {
   if (!list.length) return '';
   return `<div class="notice ai" role="note"><strong>${esc(tr('aiTitle', { t: new Date(cur.data.review.at).toLocaleString(lang) }))}</strong>
     ${list.map((f) => {
-      const busy = ui.fixing >= 0 ? ' disabled' : '';
+      const busy = ui.fixing >= 0 || ui.batch ? ' disabled' : '';
       const head = `<span class="ai-kind">${esc(tr(`kind_${f.kind}`))}</span> ${esc(f.message)}`;
       if (f.applied) {
         return `<div class="ai-row applied"><div class="ai-text">${head}
@@ -419,7 +440,9 @@ function renderPreview() {
   const body = d.steps.map((s, i) => `<h2>${i + 1}. ${esc(s.title)}</h2>${s.cards.map((c) => `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(c.title)}</h3>
     ${c.lines.length ? linesHtml(c.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}${c.memo ? `<p class="doc-memo">${esc(c.memo)}</p>` : ''}</section>`).join('')}`).join('');
   $('#preview').innerHTML = `<div class="preview-head"><h2 class="pane-title">${esc(tr('preview'))}</h2>
-    <button class="btn btn-sm" type="button" data-act="aiReview" title="${esc(tr('aiReviewHelp'))}"${ui.reviewing ? ' disabled' : ''}>${esc(tr(ui.reviewing ? 'aiReviewing' : 'aiReview'))}</button>
+    <button class="btn btn-sm" type="button" data-act="aiReview" title="${esc(tr('aiReviewHelp'))}"${ui.reviewing || ui.batch ? ' disabled' : ''}>${esc(tr(ui.reviewing ? 'aiReviewing' : 'aiReview'))}</button>
+    ${ui.batch ? `<button class="btn btn-sm btn-primary" type="button" disabled>${esc(tr('applyingAll', { done: ui.batch.done, total: ui.batch.total }))}</button>`
+      : pendingCount() ? `<button class="btn btn-sm btn-primary" type="button" data-act="applyAll" title="${esc(tr('applyAllHelp'))}"${ui.reviewing || ui.fixing >= 0 ? ' disabled' : ''}>${esc(tr('applyAll', { n: pendingCount() }))}</button>` : ''}
     <button class="btn btn-sm" type="button" data-act="exportMd" title="${esc(tr('exportMdHelp'))}">${dlIcon}Markdown</button>
     <button class="btn btn-sm" type="button" data-act="print" title="${esc(tr('printHelp'))}">${printIcon}${esc(tr('print'))}</button></div>
     <article class="doc"><h1>${esc(d.title)}</h1>${body}</article>`;
@@ -623,6 +646,7 @@ document.addEventListener('click', async (e) => {
     case 'aiReview': return runReview();
     case 'dropFinding': return dropFinding(Number(d.n));
     case 'applyFix': return applyFix(Number(d.n));
+    case 'applyAll': return applyAll();
     case 'undoFix': return undoFix(Number(d.n));
     case 'ignoreFinding': return ignoreFinding(Number(d.n));
     case 'print': return window.print();

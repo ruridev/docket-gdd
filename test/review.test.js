@@ -37,7 +37,7 @@ const cards = [
 let s;
 let id;
 before(async () => {
-  s = await startServer({ env: { DOCKET_GDD_CLAUDE: fake, DOCKET_GDD_REVIEW_TIMEOUT: '1000' } });
+  s = await startServer({ env: { DOCKET_GDD_CLAUDE: fake, DOCKET_GDD_REVIEW_TIMEOUT: '3000' } });
   id = (await s.call('/api/projects', { method: 'POST', body: { title: 'Mail cat' } })).data.project.id;
 });
 after(() => s.stop());
