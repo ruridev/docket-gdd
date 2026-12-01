@@ -6,10 +6,10 @@ import crypto from 'node:crypto';
 
 const ID = /^[0-9a-f]{12}$/;
 const MAX_TITLE = 100;
-const MAX_STRING = 4000;
+export const MAX_STRING = 4000;
 const MAX_ITEMS = 200; // array items or object keys, per level
 const MAX_DEPTH = 12; // e.g. data.review.findings[i].applied.changes[j].before[row].column.i
-const MAX_BYTES = 256 * 1024;
+export const MAX_BYTES = 256 * 1024;
 
 export function checkTitle(input) {
   const title = String(input ?? '').trim();
