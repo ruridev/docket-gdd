@@ -141,7 +141,7 @@ window.RAIL = {
           context: ['loop', 'systems'],
           fields: [
             {
-              id: 'rows', type: 'rows', required: true, min: 1, max: 12, optionalBelow: 2,
+              id: 'rows', type: 'rows', required: true, min: 1, max: 16, optionalBelow: 2,
               columns: [
                 ['from', { ko: '주는 시스템' }, { ref: { card: 'systems', field: 'rows', col: 'name' } }],
                 ['gives', { ko: '주는 것' }, { long: true }],
@@ -233,7 +233,7 @@ window.RAIL = {
           context: ['systems', 'loop'],
           fields: [
             {
-              id: 'rows', type: 'rows', required: true, min: 1, max: 20,
+              id: 'rows', type: 'rows', required: true, min: 1, max: 30,
               columns: [
                 ['name', { ko: '화면 이름' }],
                 ['does', { ko: '하는 일' }, { long: true }],
@@ -251,7 +251,7 @@ window.RAIL = {
           context: ['screens'],
           fields: [
             {
-              id: 'rows', type: 'rows', required: true, min: 1, max: 40, optionalBelow: 2,
+              id: 'rows', type: 'rows', required: true, min: 1, max: 60, optionalBelow: 2,
               columns: [
                 ['from', { ko: '있는 화면' }, { ref: { card: 'screens', field: 'rows', col: 'name' } }],
                 ['action', { ko: '무엇을 하면' }, { long: true }],

@@ -51,6 +51,12 @@ test('cards lists every card with its fields, picks and the trait that shows it'
   assert.equal(out.limits.memo, 4000);
 });
 
+test('screens, flow and links have room for a whole game', () => {
+  const { out } = gdd(['cards']);
+  const max = (id) => out.cards.find((c) => c.id === id).fields[0].max;
+  assert.deepEqual([max('screens'), max('flow'), max('links')], [30, 60, 16]);
+});
+
 test('a good design is imported as a new project, picks given as text become picks', () => {
   const dataDir = tmpDir('tool');
   const checked = gdd(['check'], { dataDir, input: good });
