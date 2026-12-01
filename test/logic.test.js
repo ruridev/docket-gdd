@@ -130,3 +130,35 @@ test('old one-line core fun items move into the action column, once', () => {
   assert.equal(migrate(data), false);
   assert.equal(migrate({ values: {} }), false);
 });
+
+test('AI edits are checked per field type, and picks given as text become picks', () => {
+  const { applyEdits, aiCards } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [
+    { id: 'fun', title: 'Fun', fields: [{ id: 'rows', type: 'rows', max: 3, columns: [['act', 'Act'], ['why', 'Why']] }] },
+    { id: 'goal', title: 'Goal', fields: [{ id: 'goal', type: 'text' }, { id: 'length', type: 'one', options: [['h1', '1h'], ['h10', '10h']] }] },
+    { id: 'systems', title: 'Systems', fields: [{ id: 'rows', type: 'rows', max: 8, columns: [['name', 'Name'], ['fun', 'Fun', { ref: { card: 'fun', field: 'rows', col: 'act' } }]] }] },
+  ] }];
+  const values = { fun: { rows: [{ act: 'Repair', why: '' }] }, systems: { rows: [{ name: 'Jobs', fun: { i: 0, seen: 'Repair' } }] } };
+  const L = (x) => (typeof x === 'string' ? x : x?.ko ?? '');
+
+  // What the AI sees: picks as text, options and pick sources named.
+  const seen = aiCards(steps, values, L);
+  assert.deepEqual(seen[2].fields[0].value, [{ name: 'Jobs', fun: 'Repair' }]);
+  assert.equal(seen[2].fields[0].columns[1].pickFrom, 'fun.rows.act');
+
+  const r = applyEdits(steps, values, [
+    { card: 'fun', field: 'rows', value: JSON.stringify([{ act: 'Repair', why: 'Puzzle of finding the fault' }, { act: 'Build', why: 'Dream boards' }]) },
+    { card: 'systems', field: 'rows', value: JSON.stringify([{ name: 'Jobs', fun: 'Repair' }, { name: 'Workshop', fun: 'Build' }, { name: 'Ghost', fun: 'Nothing like this' }]) },
+    { card: 'goal', field: 'length', value: '"h99"' }, // not an option
+    { card: 'nope', field: 'x', value: '"y"' },
+    { card: 'goal', field: 'goal', value: 'not json' },
+  ]);
+  assert.equal(r.rejected, 3);
+  assert.deepEqual(r.changed, [{ card: 'fun', field: 'rows' }, { card: 'systems', field: 'rows' }]);
+  assert.deepEqual(r.values.systems.rows, [
+    { name: 'Jobs', fun: { i: 0, seen: 'Repair' } },
+    { name: 'Workshop', fun: { i: 1, seen: 'Build' } },
+    { name: 'Ghost', fun: null },
+  ]);
+  assert.equal(values.fun.rows.length, 1); // the input is left alone
+});

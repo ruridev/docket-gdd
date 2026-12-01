@@ -10,7 +10,7 @@ docket-gdd is a local web app for planning a game. It walks you through a fixed 
 - **Fits your game**: answer a few questions about your game (combat, quests, story, ...) and steps it doesn't need are switched off.
 - **Stays consistent**: when you change an earlier answer, the later steps that rely on it are marked for review.
 - **Export**: Markdown, and a print view you can save as PDF.
-- **AI review** (optional): a second pair of eyes on the whole document, with findings per step that you mark done or ignore.
+- **AI review** (optional): a second pair of eyes on the whole document, with findings per step. Apply one to have the AI fix it (you see what changed and can undo), or ignore it and it won't come up again.
 
 Everything runs on your machine. There are no dependencies to install, and nothing is sent anywhere.
 
@@ -32,7 +32,7 @@ Open http://127.0.0.1:4620 and create your account.
 
 docket-gdd listens on `127.0.0.1` only and keeps your documents in `data/`, readable by your user only. Don't run it on a PC you share with other people.
 
-**AI review** is optional and runs only when you click it: docket-gdd sends the design to the [Claude Code](https://claude.com/claude-code) CLI on your PC (`claude`), with no tools, so it cannot read or change files. The text then goes to Anthropic as with any Claude Code use. The AI only points things out; it never edits your design.
+**AI review** is optional and runs only when you click it: docket-gdd sends the design to the [Claude Code](https://claude.com/claude-code) CLI on your PC (`claude`), with no tools, so it cannot read or change files. The text then goes to Anthropic as with any Claude Code use. The AI changes your design only when you click Apply on a finding, and every change can be undone.
 
 ## License
 

@@ -169,6 +169,10 @@ a.icon-btn { color: var(--muted); }
 .ai-kind { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent); }
 .ai-sg { margin-top: 2px; color: var(--muted); }
 .ai-act { display: flex; gap: 4px; }
+.ai-done { margin-top: 4px; color: var(--ok); }
+.ai-change { margin-top: 4px; padding: 4px 8px; border-radius: 4px; background: var(--bg); font-size: 12px; }
+.ai-change del { color: var(--danger); }
+.ai-change ins { color: var(--ok); text-decoration: none; }
 .ai-n { flex: none; font-size: 10px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); }
 .review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
 .suggest { display: flex; flex-direction: column; gap: 6px; }

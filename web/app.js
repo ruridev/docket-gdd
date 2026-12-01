@@ -17,7 +17,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let modal = null; // { type: 'settings' | 'rename' | 'delete', ... }
 let projects = null; // [{ id, title, updatedAt }]
 let cur = null; // the open project: { id, title, data: { values: { card: { field: value } }, memos: { card: text } } }
-const ui = { card: '', reviewing: false };
+const ui = { card: '', reviewing: false, fixing: -1 };
 const OPEN_KEY = 'docket-gdd-open';
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
@@ -224,7 +224,9 @@ function cellHtml(f, col, cell, i) {
 // kept in the project (data.review) until the user marks each one done or ignored; nothing in the
 // design is changed by them.
 const aiFindings = (cardId) => (cur.data.review?.findings || []).filter((f) => f.card === cardId);
-const aiCount = (cardId) => aiFindings(cardId).length;
+const aiCount = (cardId) => aiFindings(cardId).filter((f) => !f.applied).length;
+const findingOf = (n) => cur.data.review.findings.find((f) => f.n === n);
+const aiErr = (code) => (tr(`err_${code}`) === `err_${code}` ? tr('err_review_failed') : tr(`err_${code}`));
 
 async function runReview() {
   const cards = currentDoc().steps.flatMap((s) => s.cards.map((c) => {
@@ -236,13 +238,74 @@ async function runReview() {
   }));
   ui.reviewing = true;
   renderPreview();
-  const r = await api(`/api/projects/${cur.id}/review`, { method: 'POST', body: { cards, lang } }).catch(() => ({ ok: false, data: {} }));
+  const ignored = cur.data.review?.ignored || [];
+  const r = await api(`/api/projects/${cur.id}/review`, { method: 'POST', body: { cards, lang, ignored } }).catch(() => ({ ok: false, data: {} }));
   ui.reviewing = false;
-  if (!r.ok) { renderPreview(); return toast(tr(`err_${r.data.error}`) === `err_${r.data.error}` ? tr('err_review_failed') : tr(`err_${r.data.error}`)); }
-  cur.data.review = { at: r.data.at, findings: r.data.findings.map((f, k) => ({ ...f, n: k })) };
+  if (!r.ok) { renderPreview(); return toast(aiErr(r.data.error)); }
+  cur.data.review = { at: r.data.at, findings: r.data.findings.map((f, k) => ({ ...f, n: k })), ignored };
   scheduleSave();
   render();
   toast(r.data.findings.length ? tr('aiDone', { n: r.data.findings.length }) : tr('aiNone'));
+}
+
+// A field's answer as lines of text, for showing what a fix changed.
+const fieldLines = (f, v, vals) => window.GddLogic.answerLines(f, v, vals, docText).map((l) => l.segs.map((x) => x.t).join(''));
+
+// Only the lines that differ (rows that were edited, added or removed); everything when only the order changed.
+function lineDiff(before, after) {
+  const from = before.filter((x) => !after.includes(x));
+  const to = after.filter((x) => !before.includes(x));
+  return from.length || to.length ? { from, to } : { from: before, to: after };
+}
+
+// [Apply]: the AI proposes new values for the fields the finding needs, the page checks them against
+// the rail (logic.js applyEdits) and applies them at once. The finding keeps the old values for [Undo].
+async function applyFix(n) {
+  const f = findingOf(n);
+  ui.fixing = n;
+  render();
+  const cards = window.GddLogic.aiCards(STEPS, cur.data.values, L);
+  const finding = { card: f.card, kind: f.kind, message: f.message, ...(f.suggestion && { suggestion: f.suggestion }) };
+  const r = await api(`/api/projects/${cur.id}/fix`, { method: 'POST', body: { cards, finding, lang } }).catch(() => ({ ok: false, data: {} }));
+  ui.fixing = -1;
+  if (!r.ok) { render(); return toast(aiErr(r.data.error)); }
+  const res = window.GddLogic.applyEdits(STEPS, cur.data.values, r.data.edits);
+  if (!res.changed.length) { render(); return toast(tr('fixNone')); }
+  const changes = res.changed.map(({ card, field }) => {
+    const c = cardById(card);
+    const fd = c.fields.find((x) => x.id === field);
+    const d = lineDiff(fieldLines(fd, cur.data.values[card]?.[field], cur.data.values), fieldLines(fd, res.values[card][field], res.values));
+    return {
+      card, field, label: `${L(c.title)}${fd.label ? ` · ${L(fd.label)}` : ''}`,
+      before: cur.data.values[card]?.[field] ?? null, after: res.values[card][field], from: d.from, to: d.to,
+    };
+  });
+  cur.data.values = res.values;
+  f.applied = { summary: r.data.summary, changes };
+  scheduleSave();
+  render();
+  toast(res.rejected ? tr('fixPartly') : tr('fixDone'));
+}
+
+// Puts the fields back as they were before the fix. If they were edited since, asks first.
+function undoFix(n) {
+  const f = findingOf(n);
+  const edited = f.applied.changes.some((ch) => JSON.stringify(cur.data.values[ch.card]?.[ch.field] ?? null) !== JSON.stringify(ch.after));
+  if (edited && !window.confirm(tr('undoConfirm'))) return;
+  for (const ch of f.applied.changes) {
+    const v = (cur.data.values[ch.card] ||= {});
+    if (ch.before === null) delete v[ch.field]; else v[ch.field] = ch.before;
+  }
+  delete f.applied;
+  scheduleSave();
+  render();
+}
+
+// [Ignore]: remembered (up to 50) and sent with the next review, so the same point is not raised again.
+function ignoreFinding(n) {
+  const f = findingOf(n);
+  cur.data.review.ignored = [...(cur.data.review.ignored || []), { card: f.card, message: f.message }].slice(-50);
+  dropFinding(n);
 }
 
 function dropFinding(n) {
@@ -255,10 +318,19 @@ function aiHtml(c) {
   const list = aiFindings(c.id);
   if (!list.length) return '';
   return `<div class="notice ai" role="note"><strong>${esc(tr('aiTitle', { t: new Date(cur.data.review.at).toLocaleString(lang) }))}</strong>
-    ${list.map((f) => `<div class="ai-row">
-      <div class="ai-text"><span class="ai-kind">${esc(tr(`kind_${f.kind}`))}</span> ${esc(f.message)}${f.suggestion ? `<div class="ai-sg"><b>${esc(tr('suggestion'))}</b>: ${esc(f.suggestion)}</div>` : ''}</div>
-      <div class="ai-act"><button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}">${esc(tr('resolved'))}</button><button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}">${esc(tr('ignore'))}</button></div>
-    </div>`).join('')}
+    ${list.map((f) => {
+      const busy = ui.fixing >= 0 ? ' disabled' : '';
+      const head = `<span class="ai-kind">${esc(tr(`kind_${f.kind}`))}</span> ${esc(f.message)}`;
+      if (f.applied) {
+        return `<div class="ai-row applied"><div class="ai-text">${head}
+          <div class="ai-done"><b>${esc(tr('fixApplied'))}</b>${f.applied.summary ? `: ${esc(f.applied.summary)}` : ''}</div>
+          ${f.applied.changes.map((ch) => `<div class="ai-change"><span class="muted">${esc(ch.label)}</span>${ch.from.map((x) => `<div><del>− ${esc(x)}</del></div>`).join('')}${ch.to.map((x) => `<div><ins>+ ${esc(x)}</ins></div>`).join('')}</div>`).join('')}</div>
+          <div class="ai-act"><button class="btn btn-sm" type="button" data-act="undoFix" data-n="${f.n}"${busy}>${esc(tr('undo'))}</button><button class="btn btn-sm" type="button" data-act="dropFinding" data-n="${f.n}"${busy}>${esc(tr('ok'))}</button></div></div>`;
+      }
+      return `<div class="ai-row"><div class="ai-text">${head}${f.suggestion ? `<div class="ai-sg"><b>${esc(tr('suggestion'))}</b>: ${esc(f.suggestion)}</div>` : ''}</div>
+        <div class="ai-act"><button class="btn btn-sm btn-primary" type="button" data-act="applyFix" data-n="${f.n}" title="${esc(tr('applyHelp'))}"${busy}>${esc(tr(ui.fixing === f.n ? 'applying' : 'apply'))}</button><button class="btn btn-sm" type="button" data-act="ignoreFinding" data-n="${f.n}"${busy}>${esc(tr('ignore'))}</button></div>
+      </div>`;
+    }).join('')}
   </div>`;
 }
 
@@ -550,6 +622,9 @@ document.addEventListener('click', async (e) => {
     case 'exportMd': return exportMarkdown();
     case 'aiReview': return runReview();
     case 'dropFinding': return dropFinding(Number(d.n));
+    case 'applyFix': return applyFix(Number(d.n));
+    case 'undoFix': return undoFix(Number(d.n));
+    case 'ignoreFinding': return ignoreFinding(Number(d.n));
     case 'print': return window.print();
     case 'confirmDel': {
       const r = await api(`/api/projects/${modal.id}`, { method: 'DELETE' });

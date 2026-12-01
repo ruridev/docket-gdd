@@ -21,6 +21,10 @@ if (mode === 'ok') out({ type: 'result', is_error: false, structured_output: { f
 ] } });
 else if (mode === 'bad') process.stdout.write('not json');
 else if (mode === 'error') { out({ type: 'result', is_error: true, result: 'limit reached' }); process.exit(1); }
+else if (mode === 'fix') out({ type: 'result', is_error: false, structured_output: { summary: 'Added the why', edits: [
+  { card: 'fun', field: 'rows', value: '[{"act":"Repair","why":"Finding the fault"}]' },
+  { card: '../x', field: 'rows', value: '[]' },
+] } });
 else if (mode === 'slow') setTimeout(() => out({ structured_output: { findings: [] } }), 5000);
 `, { mode: 0o755 });
 
@@ -82,4 +86,25 @@ test('one review at a time', async () => {
   await new Promise((r) => setTimeout(r, 100));
   assert.equal((await review({ cards })).status, 409);
   await first;
+});
+
+test('a fix returns edits with good card and field names, sent with the finding', async () => {
+  fs.writeFileSync(modeFile, 'fix');
+  const finding = { card: 'fun', kind: 'missing', message: 'Why is repair fun?', suggestion: 'Add a reason' };
+  const r = await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun', fields: [] }], finding, lang: 'en' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data, { summary: 'Added the why', edits: [{ card: 'fun', field: 'rows', value: '[{"act":"Repair","why":"Finding the fault"}]' }] });
+  const args = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.match(args[args.indexOf('-p') + 1], /Why is repair fun\?/);
+  assert.equal((await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [], finding } })).status, 400);
+  assert.equal((await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun' }], finding: { card: 'fun' } } })).status, 400);
+});
+
+test('ignored findings go into the next review as decided', async () => {
+  fs.writeFileSync(modeFile, 'ok');
+  await review({ cards, lang: 'en', ignored: [{ card: 'goal', message: 'The hero should not die' }] });
+  const prompt = JSON.parse(fs.readFileSync(argsFile, 'utf8')).find((a) => a.includes('<document>'));
+  assert.match(prompt, /The hero should not die/);
+  assert.equal((await review({ cards, ignored: 'x' })).status, 400);
 });

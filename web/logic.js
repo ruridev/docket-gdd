@@ -119,6 +119,84 @@
     return true;
   }
 
+  // ---------- AI fixes ----------
+  // The AI sees each field with its type and current value, picks written as the item's text, and
+  // answers with whole new field values as JSON text. applyEdits() checks them against the rail.
+
+  /** A field's value as the AI sees it: rows with picks as the picked item's text. */
+  function aiValue(f, v, values) {
+    if (f.type !== 'rows') return v ?? null;
+    const cols = f.columns.map(column);
+    return (v || []).map((r) => Object.fromEntries(cols.map((c) => [c.id,
+      c.ref ? (picked(r?.[c.id]) ? refNow(values, c.ref, r[c.id]) || r[c.id].seen : '') : String(r?.[c.id] ?? '')])));
+  }
+
+  /** Every card with its fields (type, label, options, columns, where picks come from) and values. */
+  function aiCards(steps, values, L) {
+    return steps.flatMap((s) => s.cards.map((c) => ({
+      id: c.id, step: L(s.title), title: L(c.title), question: L(c.question),
+      fields: c.fields.map((f) => ({
+        id: f.id, type: f.type,
+        ...(f.label && { label: L(f.label) }),
+        ...(f.max && { max: f.max }),
+        ...(f.options && { options: f.options.map(([id, l]) => ({ id, label: L(l) })) }),
+        ...(f.columns && { columns: f.columns.map(column).map((col) => ({ id: col.id, label: L(col.label),
+          ...(col.ref && { pickFrom: [col.ref.card, col.ref.field, col.ref.col].filter(Boolean).join('.') }) })) }),
+        value: aiValue(f, values?.[c.id]?.[f.id], values),
+      })),
+    })));
+  }
+
+  const line400 = (v) => (typeof v === 'string' ? v.trim().slice(0, 400) : undefined);
+
+  /** An AI value checked against its field, or undefined when it does not fit. Picks stay text here. */
+  function coerce(f, v) {
+    const ids = (f.options || []).map(([id]) => id);
+    switch (f.type) {
+      case 'text': return line400(v);
+      case 'list': return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.slice(0, f.max || 20).map(line400) : undefined;
+      case 'one': return ids.includes(v) ? v : undefined;
+      case 'multi': return Array.isArray(v) && v.every((x) => ids.includes(x)) ? ids.filter((id) => v.includes(id)) : undefined;
+      case 'yesno': return typeof v === 'boolean' ? v : undefined;
+      case 'rows':
+        if (!Array.isArray(v) || !v.every((r) => r && typeof r === 'object' && !Array.isArray(r))) return undefined;
+        return v.slice(0, f.max || 20).map((r) => Object.fromEntries(f.columns.map(column).map((c) => [c.id, line400(r[c.id]) ?? ''])));
+      default: return undefined;
+    }
+  }
+
+  /**
+   * Applies the AI's edits [{ card, field, value: JSON text }] to a copy of values. Returns
+   * { values, changed: [{ card, field }], rejected }. In changed rows, a pick given as text becomes
+   * { i, seen } against the edited values; text that matches no item leaves the cell empty.
+   */
+  function applyEdits(steps, values, edits) {
+    const out = JSON.parse(JSON.stringify(values || {}));
+    const cards = Object.fromEntries(steps.flatMap((s) => s.cards).map((c) => [c.id, c]));
+    const changed = [];
+    let rejected = 0;
+    for (const e of edits || []) {
+      const f = cards[e?.card]?.fields.find((x) => x.id === e.field);
+      let v;
+      try { v = JSON.parse(e.value); } catch { /* not json */ }
+      const val = f ? coerce(f, v) : undefined;
+      if (val === undefined) { rejected += 1; continue; }
+      (out[e.card] ||= {})[f.id] = val;
+      if (!changed.some((c) => c.card === e.card && c.field === f.id)) changed.push({ card: e.card, field: f.id });
+    }
+    for (const { card, field } of changed) {
+      const f = cards[card].fields.find((x) => x.id === field);
+      if (f.type !== 'rows') continue;
+      for (const c of f.columns.map(column).filter((x) => x.ref)) {
+        for (const r of out[card][field]) {
+          const ch = refChoices(out, c.ref).find((x) => x.text === r[c.id]);
+          r[c.id] = ch ? { i: ch.i, seen: ch.text } : null;
+        }
+      }
+    }
+    return { values: out, changed, rejected };
+  }
+
   // ---------- the document ----------
   // A card's answers as lines. A line is { li, segs }: li lines are list items, others paragraphs.
   // A seg is { t, b } (b = bold) or { t, warn } (a pick that needs review).
@@ -188,5 +266,5 @@
     return out.join('\n') + '\n';
   }
 
-  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate, doc, markdown };
+  root.GddLogic = { filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate, aiCards, applyEdits, answerLines, doc, markdown };
 })(globalThis);

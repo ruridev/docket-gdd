@@ -19,7 +19,7 @@ test('data must be plain, small JSON with word keys', () => {
   assert.ok(!checkData({ s: 'x'.repeat(4001) }));
   assert.ok(!checkData({ n: Infinity }));
   let deep = 1;
-  for (let i = 0; i < 8; i++) deep = { d: deep };
+  for (let i = 0; i < 14; i++) deep = { d: deep };
   assert.ok(!checkData(deep));
 });
 

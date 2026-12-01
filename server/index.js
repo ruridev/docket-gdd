@@ -84,12 +84,13 @@ async function handleApi(req, res, url) {
   const signIn = await auth.route(req, res, url.pathname, () => readBody(req));
   if (signIn) return send(res, signIn.status, signIn.body);
   if (!auth.apiUser(req)) return send(res, 401, { error: 'signin' });
-  // AI review of a project's cards, sent by the page (see server/review.js). Nothing is saved here.
-  const rv = url.pathname.match(/^\/api\/projects\/([^/]+)\/review$/);
+  // AI review of a project's cards, and a fix for one finding, sent by the page (see server/review.js).
+  // Nothing is saved here: the page applies and saves what it accepts.
+  const rv = url.pathname.match(/^\/api\/projects\/([^/]+)\/(review|fix)$/);
   if (rv && req.method === 'POST') {
     if (!projects.get(rv[1])) return send(res, 404, { error: 'not_found' });
     const body = (await readBody(req)) || {};
-    const r = await reviewer.review(body.cards, body.lang);
+    const r = rv[2] === 'review' ? await reviewer.review(body.cards, body.lang, body.ignored) : await reviewer.fix(body.cards, body.finding, body.lang);
     return send(res, r.status, r.body);
   }
   const r = await projects.route(req, url.pathname, () => readBody(req));
