@@ -13,7 +13,7 @@ docket-gdd is a local web app for planning a game. It walks you through a fixed 
 
 Everything runs on your machine. There are no dependencies to install, and nothing is sent anywhere.
 
-> docket-gdd is at an early stage: the steps are not in place yet.
+> docket-gdd is at an early stage: it covers the concept and the core systems so far.
 
 ## Getting started
 

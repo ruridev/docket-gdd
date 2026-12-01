@@ -61,3 +61,32 @@ test('plain fields keep their rules', () => {
   assert.ok(!isFilled({ type: 'list', min: 1 }, [' ']));
   assert.ok(isFilled({ type: 'multi' }, ['pc']));
 });
+
+test('the document turns into Markdown, with stale picks marked and user text escaped', () => {
+  const { doc, markdown } = globalThis.GddLogic;
+  const text = { L: (o) => (typeof o === 'string' ? o : o?.ko ?? ''), tr: (k) => ({ yes: 'Yes', no: 'No', review: 'check', emptyCard: 'Nothing yet' })[k] };
+  const steps = [
+    { title: 'Concept', cards: [
+      { id: 'pitch', title: 'Pitch', fields: [{ id: 'text', type: 'text' }] },
+      { id: 'fun', title: 'Fun', fields: [{ id: 'items', type: 'list' }] },
+      { id: 'traits', title: 'Traits', fields: [{ id: 'combat', type: 'yesno', label: 'Combat' }] },
+    ] },
+    { title: 'Systems', cards: [systems, { id: 'empty', title: 'Empty', fields: [{ id: 'x', type: 'text' }] }] },
+  ];
+  const project = {
+    title: 'Mail *cat*',
+    data: {
+      values: { pitch: { text: '- a cat #1' }, fun: { items: ['Explore', 'Race'] }, traits: { combat: false }, systems: { rows: [{ name: 'Map', fun: { i: 0, seen: 'Old' } }] } },
+      memos: { fun: 'line one\nline two' },
+    },
+  };
+  assert.equal(markdown(doc(steps, project, text), text), [
+    '# Mail \\*cat\\*', '', '## 1. Concept',
+    '', '### Pitch', '', '\\- a cat \\#1',
+    '', '### Fun', '', '- Explore', '- Race', '', '> line one', '> line two',
+    '', '### Traits', '', '- Combat: No',
+    '', '## 2. Systems',
+    '', '### ', '', '- **Map** · Fun: Explore _(check)_',
+    '', '### Empty', '', '_Nothing yet_', '',
+  ].join('\n'));
+});

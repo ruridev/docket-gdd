@@ -54,7 +54,7 @@ const STEPS = window.RAIL.steps;
 const CARDS = STEPS.flatMap((s) => s.cards.map((c) => ({ ...c, step: s })));
 const cardById = (id) => CARDS.find((c) => c.id === id);
 const values = (cardId) => cur.data.values?.[cardId] || {};
-const { filled, column, refChoices, stale } = window.GddLogic;
+const { column, refChoices, stale } = window.GddLogic;
 const cardStatus = (c) => window.GddLogic.status(c, cur.data.values);
 const cardDone = (c) => cardStatus(c) === 'done';
 
@@ -248,42 +248,47 @@ function renderProjects() {
   </div>`;
 }
 
-// The design document so far, built from the rail. Clicking a section opens its card.
-function answerHtml(f, v) {
-  switch (f.type) {
-    case 'text': return filled(v) ? `<p>${f.label ? `<b>${esc(L(f.label))}</b>: ` : ''}${esc(v)}</p>` : '';
-    case 'list': { const xs = (v || []).filter(filled); return xs.length ? `<ul>${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
-    case 'multi': return (v || []).length ? `<p><b>${esc(L(f.label))}</b>: ${esc(f.options.filter(([id]) => v.includes(id)).map(([, l]) => L(l)).join(', '))}</p>` : '';
-    case 'one': { const o = f.options.find(([id]) => id === v); return o ? `<p><b>${esc(L(f.label))}</b>: ${esc(L(o[1]))}</p>` : ''; }
-    case 'yesno': return v === true || v === false ? `<li>${esc(L(f.label))}: ${esc(tr(v ? 'yes' : 'no'))}</li>` : '';
-    case 'rows': {
-      const cols = f.columns.map(column);
-      const text = (col, cell) => {
-        if (!col.ref) return filled(cell) ? esc(cell) : '';
-        if (!Number.isInteger(cell?.i)) return '';
-        const now = window.GddLogic.refNow(cur.data.values, col.ref, cell);
-        return now === cell.seen ? esc(now) : `${esc(now || cell.seen)} <span class="doc-warn">(${esc(tr('review'))})</span>`;
-      };
-      const rs = (v || []).map((r) => cols.map((col) => text(col, r?.[col.id]))).filter((cells) => cells.some(Boolean));
-      return rs.length ? `<ul>${rs.map((cells) => `<li><b>${cells[0] || '—'}</b>${cols.slice(1).map((col, k) => (cells[k + 1] ? ` · ${esc(L(col.label))}: ${cells[k + 1]}` : '')).join('')}</li>`).join('')}</ul>` : '';
-    }
-    default: return '';
-  }
+// The design document so far, built from the rail (logic.js). Clicking a section opens its card.
+const docText = { L, tr: (k) => tr(k) };
+const currentDoc = () => window.GddLogic.doc(STEPS, cur, docText);
+
+function linesHtml(lines) {
+  const seg = (x) => (x.warn ? `<span class="doc-warn">${esc(x.t)}</span>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t));
+  let html = '';
+  lines.forEach((l, k) => {
+    const prevLi = lines[k - 1]?.li;
+    if (l.li && !prevLi) html += '<ul>';
+    if (!l.li && prevLi) html += '</ul>';
+    html += l.li ? `<li>${l.segs.map(seg).join('')}</li>` : `<p>${l.segs.map(seg).join('')}</p>`;
+  });
+  return lines.at(-1)?.li ? `${html}</ul>` : html;
 }
+
+const dlIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>';
+const printIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></svg>';
 
 function renderPreview() {
   if (!cur) {
     $('#preview').innerHTML = `<h2 class="pane-title">${esc(tr('preview'))}</h2><p class="muted small">${esc(tr('previewEmpty'))}</p>`;
     return;
   }
-  const doc = STEPS.filter((s) => s.cards.length).map((s, i) => `<h2>${i + 1}. ${esc(L(s.title))}</h2>${s.cards.map((c) => {
-    const v = values(c.id);
-    const parts = c.fields.map((f) => answerHtml(f, v[f.id])).join('');
-    const body = c.fields.every((f) => f.type === 'yesno') && parts ? `<ul>${parts}</ul>` : parts;
-    const memo = cur.data.memos[c.id];
-    return `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(L(c.title))}</h3>${body || `<p class="muted">${esc(tr('emptyCard'))}</p>`}${filled(memo) ? `<p class="doc-memo">${esc(memo)}</p>` : ''}</section>`;
-  }).join('')}`).join('');
-  $('#preview').innerHTML = `<h2 class="pane-title">${esc(tr('preview'))}</h2><article class="doc"><h1>${esc(cur.title)}</h1>${doc}</article>`;
+  const d = currentDoc();
+  const body = d.steps.map((s, i) => `<h2>${i + 1}. ${esc(s.title)}</h2>${s.cards.map((c) => `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(c.title)}</h3>
+    ${c.lines.length ? linesHtml(c.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}${c.memo ? `<p class="doc-memo">${esc(c.memo)}</p>` : ''}</section>`).join('')}`).join('');
+  $('#preview').innerHTML = `<div class="preview-head"><h2 class="pane-title">${esc(tr('preview'))}</h2>
+    <button class="btn btn-sm" type="button" data-act="exportMd" title="${esc(tr('exportMdHelp'))}">${dlIcon}Markdown</button>
+    <button class="btn btn-sm" type="button" data-act="print" title="${esc(tr('printHelp'))}">${printIcon}${esc(tr('print'))}</button></div>
+    <article class="doc"><h1>${esc(d.title)}</h1>${body}</article>`;
+}
+
+// Saves the document as <title>.md through the browser's download.
+function exportMarkdown() {
+  const md = window.GddLogic.markdown(currentDoc(), docText);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+  a.download = `${cur.title.replace(/[\\/:*?"<>|]+/g, '_')}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 // ---------- editing ----------
@@ -462,6 +467,8 @@ document.addEventListener('click', async (e) => {
     case 'delItem': return changeItems(d.f, Number(d.i));
     case 'confirmRef': return confirmRef(d.f, Number(d.i), d.c);
     case 'suggest': return addSuggested(d.name);
+    case 'exportMd': return exportMarkdown();
+    case 'print': return window.print();
     case 'confirmDel': {
       const r = await api(`/api/projects/${modal.id}`, { method: 'DELETE' });
       if (!r.ok) return toast(tr('failed'));

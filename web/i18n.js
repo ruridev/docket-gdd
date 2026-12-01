@@ -1,6 +1,7 @@
 // Screen text in three languages. {name} style placeholders are filled by tr().
 window.I18N = {
   ko: {
+    print: '인쇄', printHelp: '기획서만 인쇄합니다. 인쇄 창에서 PDF로 저장할 수도 있습니다.', exportMdHelp: '기획서를 Markdown 파일로 내려받습니다.',
     pick: '고르기', nothingToPick: '고를 항목이 없음 (앞 칸을 먼저 채우세요)', review: '확인 필요', reviewTitle: '확인 필요: 고른 항목이 바뀌었어요',
     reviewChanged: "{row}번째 줄: '{seen}' → '{now}'", reviewGone: "{row}번째 줄: '{seen}'이(가) 없어졌어요. 다시 골라 주세요.", confirm: '이대로 확인', clearPick: '선택 지우기',
     suggestHelp: "게임 특성에서 '있음'을 고른 요소예요. 누르면 시스템으로 추가돼요.", full: '더 추가할 수 없습니다.',
@@ -20,6 +21,7 @@ window.I18N = {
     resetHelp: '비밀번호를 잊었다면 이 PC에서 아래 명령을 실행하세요. 계정만 지워지고 데이터는 그대로이며, 다시 열면 계정을 새로 만들 수 있습니다.',
   },
   ja: {
+    print: '印刷', printHelp: '企画書だけを印刷します。印刷画面で PDF として保存することもできます。', exportMdHelp: '企画書を Markdown ファイルでダウンロードします。',
     pick: '選択', nothingToPick: '選べる項目がありません (前の項目を先に埋めてください)', review: '要確認', reviewTitle: '要確認: 選んだ項目が変わりました',
     reviewChanged: '{row} 行目: 「{seen}」→「{now}」', reviewGone: '{row} 行目: 「{seen}」がなくなりました。選び直してください。', confirm: 'このまま確認', clearPick: '選択を外す',
     suggestHelp: 'ゲームの特徴で「あり」を選んだ要素です。押すとシステムとして追加されます。', full: 'これ以上追加できません。',
@@ -39,6 +41,7 @@ window.I18N = {
     resetHelp: 'パスワードを忘れたときは、この PC で次のコマンドを実行してください。アカウントだけが消え、データはそのままです。開き直すとアカウントを作り直せます。',
   },
   en: {
+    print: 'Print', printHelp: 'Prints the document only. The print dialog can also save it as PDF.', exportMdHelp: 'Downloads the document as a Markdown file.',
     pick: 'Pick one', nothingToPick: 'Nothing to pick (fill in the earlier card first)', review: 'Needs review', reviewTitle: 'Needs review: a picked item changed',
     reviewChanged: 'Row {row}: "{seen}" → "{now}"', reviewGone: 'Row {row}: "{seen}" is gone. Pick again.', confirm: 'Keep it', clearPick: 'Clear the pick',
     suggestHelp: 'Things you answered "yes" to in the game traits. Click one to add it as a system.', full: "Can't add more.",

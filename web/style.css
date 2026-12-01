@@ -216,6 +216,20 @@ select.in { padding: 0 6px; }
 .doc-sec:hover { background: var(--lane); }
 .doc-sec.on { box-shadow: inset 3px 0 0 var(--accent); }
 .doc-memo { color: var(--muted); white-space: pre-line; }
+.preview-head { display: flex; align-items: center; gap: 6px; padding-bottom: 12px; }
+.preview-head .pane-title { padding: 0; margin-right: auto; }
+
+/* printing: the document alone, on white */
+@media print {
+  html, body { height: auto; overflow: visible; display: block; background: #fff; color: #000; }
+  .hdr, .steps, .work, .site-foot, .preview-head, #modal, #toastBox { display: none !important; }
+  .layout { display: block; }
+  .preview { display: block !important; border: 0; padding: 0; overflow: visible; background: #fff; }
+  .doc { font-size: 11pt; color: #000; }
+  .doc-sec { cursor: auto; break-inside: avoid; }
+  .doc-sec.on { box-shadow: none !important; }
+  .doc-memo, .doc .muted { color: #444; }
+}
 
 @media (max-width: 960px) {
   .preview { display: none; }
