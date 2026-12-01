@@ -201,7 +201,7 @@ function fieldHtml(f, v) {
         return `<label class="opt"><input type="${f.type === 'multi' ? 'checkbox' : 'radio'}" name="${named('opt')}" data-f="${esc(f.id)}" data-v="${esc(id)}"${on ? ' checked' : ''}>${esc(L(l))}</label>`;
       }).join('')}</div></fieldset>`;
     case 'yesno':
-      return `<div class="f yesno" role="radiogroup" aria-label="${esc(L(f.label))}"><span class="f-label">${esc(L(f.label))}</span><div class="opts">${[[true, 'yes'], [false, 'no']].map(([b, l]) => `<label class="opt"><input type="radio" name="${named('yn')}" data-f="${esc(f.id)}" data-v="${b}"${v === b ? ' checked' : ''}>${esc(tr(l))}</label>`).join('')}</div></div>`;
+      return `<div class="f yesno" role="radiogroup" aria-label="${esc(L(f.label))}"><span class="f-text"><span class="f-label">${esc(L(f.label))}</span>${f.hint ? `<span class="f-hint">${esc(L(f.hint))}</span>` : ''}</span><div class="opts">${[[true, 'yes'], [false, 'no']].map(([b, l]) => `<label class="opt"><input type="radio" name="${named('yn')}" data-f="${esc(f.id)}" data-v="${b}"${v === b ? ' checked' : ''}>${esc(tr(l))}</label>`).join('')}</div></div>`;
     case 'rows': {
       const rows = (v?.length ? v : [{}]).slice(0, f.max);
       return `<div class="f">${label}<div class="rows">
