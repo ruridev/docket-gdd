@@ -180,3 +180,12 @@ test('AI text longer than a field allows is refused, not cut', () => {
   assert.equal(r.rejected, 2);
   assert.deepEqual(r.values, values);
 });
+
+test('a project counts as changed elsewhere only when the file is newer than the copy on screen', () => {
+  const { changedElsewhere } = globalThis.GddLogic;
+  const list = [{ id: 'a1', updatedAt: '2026-01-02T00:00:00.000Z' }, { id: 'b2', updatedAt: '2026-01-01T00:00:00.000Z' }];
+  assert.equal(changedElsewhere(list, 'a1', '2026-01-01T00:00:00.000Z'), true);
+  assert.equal(changedElsewhere(list, 'b2', '2026-01-01T00:00:00.000Z'), false);
+  assert.equal(changedElsewhere(list, 'gone', '2026-01-01T00:00:00.000Z'), false); // deleted: nothing to load
+  assert.equal(changedElsewhere(undefined, 'a1', 'x'), false);
+});

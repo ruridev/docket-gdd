@@ -17,7 +17,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let modal = null; // { type: 'settings' | 'rename' | 'delete', ... }
 let projects = null; // [{ id, title, updatedAt }]
 let cur = null; // the open project: { id, title, data: { values: { card: { field: value } }, memos: { card: text } } }
-const ui = { card: '', reviewing: false, fixing: -1, batch: null }; // batch: { done, total } while applying all
+const ui = { card: '', reviewing: false, fixing: -1, batch: null, outdated: false }; // batch: { done, total } while applying all
 const OPEN_KEY = 'docket-gdd-open';
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
@@ -80,7 +80,7 @@ async function saveNow() {
   if (r.ok) cur.updatedAt = r.data.project.updatedAt;
   // The file changed since this page loaded it (another tab, or an edit outside the app): keep it,
   // and ask for a reload instead of overwriting it.
-  if (r.data?.error === 'stale') { save.again = false; setSaveState('saveStale'); return toast(tr('saveStale')); }
+  if (r.data?.error === 'stale') { save.again = false; setSaveState('saveStale'); return showOutdated(); }
   if (save.again) { save.again = false; return saveNow(); }
   setSaveState(r.ok ? 'saved' : 'saveFailed');
 }
@@ -89,6 +89,46 @@ window.addEventListener('pagehide', () => {
   if (!cur || save.state !== 'saving') return;
   fetch(`/api/projects/${cur.id}`, { method: 'PUT', keepalive: true, headers: { 'X-Docket-Gdd': apiToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ data: cur.data, base: cur.updatedAt }) });
 });
+
+// ---------- changes made elsewhere ----------
+// Another tab, or an edit to the file outside the app, makes the copy on screen old. The page checks
+// when it comes back into view, every 10 seconds while in view, and when a save is refused, and then
+// offers to load the new copy. It never loads by itself, so typing is not interrupted.
+async function checkOutdated() {
+  if (!cur || ui.outdated || save.busy || document.hidden) return;
+  const seenAt = cur.updatedAt;
+  const r = await api('/api/projects').catch(() => ({ ok: false }));
+  // A save that finished meanwhile changed updatedAt; check again next time.
+  if (!r.ok || !cur || cur.updatedAt !== seenAt || save.busy) return;
+  if (window.GddLogic.changedElsewhere(r.data.projects, cur.id, seenAt)) showOutdated();
+}
+
+// Adds the bar above the card without redrawing it, so a field being typed in keeps its focus.
+function showOutdated() {
+  ui.outdated = true;
+  $('#outdated')?.remove();
+  $('#work').insertAdjacentHTML('afterbegin', outdatedHtml());
+}
+setInterval(checkOutdated, 10_000);
+document.addEventListener('visibilitychange', checkOutdated);
+window.addEventListener('focus', checkOutdated);
+
+function outdatedHtml() {
+  if (!ui.outdated) return '';
+  const unsaved = ['saving', 'saveFailed', 'saveStale'].includes(save.state);
+  return `<div class="notice warn outdated" id="outdated" role="alert"><strong>${esc(tr('outdated'))}</strong>${unsaved ? `<span>${esc(tr('outdatedUnsaved'))}</span>` : ''}
+    <div><button class="btn btn-primary" type="button" data-act="reload">${esc(tr('reloadNew'))}</button></div></div>`;
+}
+
+// Loads the new copy and stays on the same card. Changes not yet saved are dropped.
+async function reloadProject() {
+  clearTimeout(save.timer);
+  save.again = false;
+  const card = ui.card;
+  ui.outdated = false;
+  await openProject(cur.id);
+  if (cur && cardById(card)) { ui.card = card; render(); }
+}
 
 // ---------- projects ----------
 async function loadProjects() {
@@ -100,6 +140,7 @@ async function openProject(id) {
   const r = await api(`/api/projects/${id}`);
   if (!r.ok) { cur = null; try { localStorage.removeItem(OPEN_KEY); } catch { /* ignore */ } return render(); }
   cur = r.data.project;
+  ui.outdated = false;
   cur.data.values ||= {};
   cur.data.memos ||= {};
   const migrated = window.GddLogic.migrate(cur.data);
@@ -156,7 +197,7 @@ function renderWork() {
   const v = values(c.id);
   const i = CARDS.findIndex((x) => x.id === c.id);
   const next = CARDS[i + 1];
-  $('#work').innerHTML = `<div class="card-form" data-cardform="${esc(c.id)}">
+  $('#work').innerHTML = `${outdatedHtml()}<div class="card-form" data-cardform="${esc(c.id)}">
     <div class="card-top"><span class="muted small">${esc(L(c.step.title))} · ${esc(L(c.title))}</span><span class="muted small" id="saveState" role="status">${save.state ? esc(tr(save.state)) : ''}</span></div>
     <h1 class="question">${esc(L(c.question))}</h1>
     <p class="help">${esc(L(c.help))}</p>
@@ -634,6 +675,7 @@ document.addEventListener('click', async (e) => {
   if (d.del) { modal = { type: 'delete', id: d.del }; return renderDialog(); }
   switch (d.act) {
     case 'close': return closeModal();
+    case 'reload': return reloadProject();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
     case 'home': return closeProject();
     case 'addItem': return changeItems(d.f);
