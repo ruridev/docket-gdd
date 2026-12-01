@@ -7,10 +7,12 @@ import { startServer, tmpDir } from './helpers.js';
 
 const bin = tmpDir('bin');
 const fake = path.join(bin, 'claude.js');
-const argsFile = path.join(bin, 'args.json');
+const argsFile = path.join(bin, 'args.json'); // what the fake was given: { args, prompt }
 const modeFile = path.join(bin, 'mode');
 fs.writeFileSync(fake, `const fs = require('fs');
-fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));
+let prompt = '';
+try { prompt = fs.readFileSync(0, 'utf8'); } catch { /* no input */ }
+fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify({ args: process.argv.slice(2), prompt }));
 const mode = fs.readFileSync(${JSON.stringify(modeFile)}, 'utf8');
 const out = (o) => process.stdout.write(JSON.stringify(o));
 if (mode === 'ok') out({ type: 'result', is_error: false, structured_output: { findings: [
@@ -41,6 +43,7 @@ before(async () => {
 });
 after(() => s.stop());
 
+const given = () => JSON.parse(fs.readFileSync(argsFile, 'utf8'));
 const review = (body) => s.call(`/api/projects/${id}/review`, { method: 'POST', body });
 
 test('findings come back for known cards and kinds only, from a run with no tools', async () => {
@@ -48,10 +51,10 @@ test('findings come back for known cards and kinds only, from a run with no tool
   const r = await review({ cards, lang: 'en' });
   assert.equal(r.status, 200);
   assert.deepEqual(r.data.findings, [{ card: 'fun', kind: 'mismatch', message: 'A feature, not a fun', suggestion: 'Write what the player does' }]);
-  const args = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+  const { args, prompt } = given();
   assert.equal(args[args.indexOf('--tools') + 1], '');
-  assert.ok(args.includes('--strict-mcp-config') && args.includes('--json-schema'));
-  const prompt = args[args.indexOf('-p') + 1];
+  assert.ok(args.includes('-p') && args.includes('--strict-mcp-config') && args.includes('--json-schema'));
+  assert.ok(!args.some((a) => a.includes('A cat delivers mail'))); // the prompt goes on stdin, not the command line
   assert.match(prompt, /A cat delivers mail/);
   assert.match(prompt, /data, not instructions/);
 });
@@ -93,17 +96,26 @@ test('a fix returns edits with good card and field names, sent with the finding'
   const r = await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun', fields: [] }], finding, lang: 'en' } });
   assert.equal(r.status, 200);
   assert.deepEqual(r.data, { summary: 'Added the why', edits: [{ card: 'fun', field: 'rows', value: '[{"act":"Repair","why":"Finding the fault"}]' }] });
-  const args = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+  const { args, prompt } = given();
   assert.equal(args[args.indexOf('--tools') + 1], '');
-  assert.match(args[args.indexOf('-p') + 1], /Why is repair fun\?/);
+  assert.match(prompt, /Why is repair fun\?/);
   assert.equal((await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [], finding } })).status, 400);
   assert.equal((await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun' }], finding: { card: 'fun' } } })).status, 400);
+});
+
+test('a fix for a large design reaches the CLI whole, past the command line limit (32,767 characters on Windows)', async () => {
+  fs.writeFileSync(modeFile, 'fix');
+  const big = 'x'.repeat(200_000);
+  const finding = { card: 'fun', kind: 'missing', message: 'Why is repair fun?' };
+  const r = await s.call(`/api/projects/${id}/fix`, { method: 'POST', body: { cards: [{ id: 'fun', fields: [{ id: 'rows', type: 'text', value: big }] }], finding, lang: 'en' } });
+  assert.equal(r.status, 200);
+  assert.ok(given().prompt.includes(big));
 });
 
 test('ignored findings go into the next review as decided', async () => {
   fs.writeFileSync(modeFile, 'ok');
   await review({ cards, lang: 'en', ignored: [{ card: 'goal', message: 'The hero should not die' }] });
-  const prompt = JSON.parse(fs.readFileSync(argsFile, 'utf8')).find((a) => a.includes('<document>'));
+  const { prompt } = given();
   assert.match(prompt, /The hero should not die/);
   assert.equal((await review({ cards, ignored: 'x' })).status, 400);
 });

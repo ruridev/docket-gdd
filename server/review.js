@@ -147,7 +147,8 @@ export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
   function run(prompt, schema) {
     // An empty folder to run in, so no project's files or instructions are picked up.
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'docket-gdd-review-'));
-    const args = ['-p', prompt, '--output-format', 'json', '--tools', '', '--json-schema', JSON.stringify(schema),
+    // The prompt goes on stdin: a whole design is longer than a command line may be (32,767 characters on Windows).
+    const args = ['-p', '--output-format', 'json', '--tools', '', '--json-schema', JSON.stringify(schema),
       '--strict-mcp-config', '--setting-sources', 'user', '--disable-slash-commands', '--no-session-persistence'];
     return new Promise((resolve) => {
       let out = '';
@@ -161,8 +162,10 @@ export function createReviewer({ bin = 'claude', timeoutMs = 180_000 } = {}) {
       // Only once the process is gone: Windows cannot remove a folder a running process works in.
       const removeCwd = () => fs.rmSync(cwd, { recursive: true, force: true });
       const [cmd, cmdArgs] = bin.endsWith('.js') ? [process.execPath, [bin, ...args]] : [bin, args];
-      const child = spawn(cmd, cmdArgs, { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const child = spawn(cmd, cmdArgs, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       const timer = setTimeout(() => { child.kill(); finish({ error: 'timeout' }); }, timeoutMs);
+      child.stdin.on('error', () => {}); // the CLI may exit before reading it all; 'close' reports the run
+      child.stdin.end(prompt);
       child.stdout.on('data', (c) => { out += c; });
       child.stderr.resume();
       child.on('error', (e) => {
