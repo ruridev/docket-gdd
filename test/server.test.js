@@ -52,3 +52,10 @@ test('a letter split between two pieces of a request body is saved whole', async
   assert.equal(status, 200);
   assert.equal((await s.call(`/api/projects/${project.id}`)).data.project.data.values.pitch.text, 'Café cats');
 });
+
+test('only the page on port 4600 and this app itself may show it in a frame', async () => {
+  const res = await fetch(`${s.base}/`);
+  const fa = /frame-ancestors([^;]*)/.exec(res.headers.get('content-security-policy'))[1].trim();
+  assert.equal(fa, "'self' http://localhost:4600 http://127.0.0.1:4600");
+  assert.equal(res.headers.get('x-frame-options'), null);
+});
