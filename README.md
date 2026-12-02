@@ -34,7 +34,7 @@ Open http://127.0.0.1:4620 and create your account.
 
 docket-gdd listens on `127.0.0.1` only and keeps your documents in `data/`, readable by your user only. Don't run it on a PC you share with other people.
 
-**AI review** and **Start from a document** are optional and run only when you click them: docket-gdd sends the design (or the document) to the [Claude Code](https://claude.com/claude-code) CLI on your PC (`claude`), with no tools, so it cannot read or change files. The text then goes to Anthropic as with any Claude Code use. The AI changes your design only when you click Apply on a finding, and every change can be undone.
+**AI review** and **Start from a document** are optional and run only when you click them: docket-gdd sends the design (or the document) to the [Claude Code](https://claude.com/claude-code) CLI on your PC (`claude`), with no tools, so it cannot read or change files. The text then goes to Anthropic as with any Claude Code use. The AI changes your design only when you click Apply, Apply all or Auto review, and every change can be undone. Start from a document creates a new project and leaves your existing ones unchanged; the import can be undone too.
 
 ## License
 
