@@ -63,8 +63,16 @@
     return front ? { boxes: [...rest, boxes[k]], k: rest.length } : { boxes: [boxes[k], ...rest], k: 0 };
   }
   const frameFor = (frames, i) => (frames || []).find((fr) => fr?.screen?.i === i);
-  /** Boxes top to bottom, then left to right: the order a reader goes through a screen. */
-  const readingOrder = (boxes) => [...(boxes || [])].sort((a, b) => a.y - b.y || a.x - b.x);
+  /** Where a box sits in its frame, in words: by the third its centre falls in ("top left", "centre"), or the whole screen. */
+  function wherePlaced(b, size, tr) {
+    if (b.w >= size.w && b.h >= size.h) return tr('wireWhole');
+    const third = (c, n) => (c < n / 3 ? 0 : c < (2 * n) / 3 ? 1 : 2);
+    const x = ['wireLeft', '', 'wireRight'][third(b.x + b.w / 2, size.w)];
+    const y = ['wireTop', '', 'wireBottom'][third(b.y + b.h / 2, size.h)];
+    if (!x && !y) return tr('wireCentre');
+    if (!x || !y) return tr(x || y);
+    return tr('wireWhere', { x: tr(x), y: tr(y) });
+  }
   /**
    * A wire field's frames as named now, in the order of the screens: [{ name, warn, portrait, boxes }].
    * warn: the screen was renamed or removed since (removed ones come last, under their old name).
@@ -209,6 +217,7 @@
   function aiCards(steps, values, L, memos = {}) {
     return steps.flatMap((s) => s.cards.map((c) => ({
       id: c.id, step: L(s.title), title: L(c.title), question: L(c.question), memo: String(memos?.[c.id] ?? ''),
+      ...(c.when && { shownWhen: `traits.${c.when} is true` }),
       fields: c.fields.map((f) => ({
         id: f.id, type: f.type,
         ...(f.label && { label: L(f.label) }),
@@ -339,6 +348,20 @@
     return { values: out, memos: outMemos, changed, moved, rejected };
   }
 
+  // ---------- auto review ----------
+  // [Auto review] repeats: review, then apply every finding the AI can fix, until nothing important
+  // is left. AUTO_ROUNDS bounds it, since each round runs the AI several times.
+  const AUTO_ROUNDS = 5;
+  /**
+   * The next move. After a review ({ phase: 'reviewed', open, fixable }): 'clean' (nothing left),
+   * 'hand' (only findings the designer fixes by hand, such as wireframes) or 'apply'. After applying
+   * ({ phase: 'applied', applied, round }): 'stuck' (nothing applied), 'rounds' (out of rounds) or 'review'.
+   */
+  function autoNext(s) {
+    if (s.phase === 'reviewed') return !s.open ? 'clean' : !s.fixable ? 'hand' : 'apply';
+    return !s.applied ? 'stuck' : s.round >= AUTO_ROUNDS ? 'rounds' : 'review';
+  }
+
   // ---------- the document ----------
   // A card's answers as lines. A line is { li, segs }: li lines are list items, others paragraphs.
   // A seg is { t, b } (b = bold) or { t, warn } (a pick that needs review).
@@ -359,17 +382,26 @@
           const now = refNow(values, col.ref, cell);
           return now === cell.seen ? [{ t: now }] : [{ t: now || cell.seen }, { t: ` (${tr('review')})`, warn: true }];
         };
-        return (v || []).map((r) => cols.map((c) => cellSegs(c, r?.[c.id])))
+        const rows = (v || []).map((r) => cols.map((c) => cellSegs(c, r?.[c.id])))
           .filter((cells) => cells.some((x) => x.length))
           .map((cells) => line(true,
             ...(cells[0].length ? cells[0].map((x) => (x.warn ? x : { ...x, b: true })) : [{ t: '—', b: true }]),
             ...cols.slice(1).flatMap((c, k) => (cells[k + 1].length ? [{ t: ` · ${L(c.label)}: ` }, ...cells[k + 1]] : []))));
+        // A card with two tables labels each, so their rows don't run together.
+        return f.label && rows.length ? [line(false, { t: L(f.label), b: true }), ...rows] : rows;
       }
       case 'wire':
-        return wireFrames(f, v, values).filter((fr) => fr.boxes.length).map((fr) => line(true,
-          { t: fr.name, b: true },
-          ...(fr.warn ? [{ t: ` (${tr('review')})`, warn: true }] : []),
-          { t: `: ${readingOrder(fr.boxes).map((b) => [tr(`wire_${b.kind}`), String(b.label ?? '').trim()].filter(Boolean).join(' ')).join(', ')}` }));
+        // Each screen, then its boxes in drawing order (later ones on top) with a rough place, the
+        // top-left cell and the size, so the layout can be rebuilt from the text alone.
+        return wireFrames(f, v, values).filter((fr) => fr.boxes.length).flatMap((fr) => {
+          const size = wireSize(fr);
+          return [
+            line(false, { t: fr.name, b: true }, ...(fr.warn ? [{ t: ` (${tr('review')})`, warn: true }] : []),
+              { t: ` (${tr('wireGrid', { w: size.w, h: size.h })})` }),
+            ...fr.boxes.map((b) => line(true, { t: [tr(`wire_${b.kind}`), String(b.label ?? '').trim()].filter(Boolean).join(' ') },
+              { t: ` · ${tr('wireBoxAt', { where: wherePlaced(b, size, tr), x: b.x, y: b.y, w: b.w, h: b.h })}` })),
+          ];
+        });
       default: return [];
     }
   }
@@ -421,6 +453,23 @@
     return out.join('\n') + '\n';
   }
 
+  /**
+   * A new design read from a document: the AI's edits applied to empty values (applyEdits), then the
+   * cards the edited traits switch off are dropped, since they would hold answers nobody sees. Returns
+   * { values, memos, filled, dropped, rejected }, filled and dropped as card ids.
+   */
+  function importEdits(steps, edits) {
+    const r = applyEdits(steps, {}, edits, {});
+    const traits = r.values.traits || {};
+    const hidden = new Set(steps.flatMap((s) => s.cards).filter((c) => c.when && traits[c.when] !== true).map((c) => c.id));
+    for (const id of hidden) { delete r.values[id]; delete r.memos[id]; }
+    const ids = (list) => [...new Set(list.map((c) => c.card))];
+    return {
+      values: r.values, memos: r.memos, rejected: r.rejected,
+      filled: ids(r.changed.filter((c) => !hidden.has(c.card))), dropped: ids(r.changed.filter((c) => hidden.has(c.card))),
+    };
+  }
+
   /** The rail as this design sees it: cards with `when` only while that step 1 trait is answered yes. */
   function activeSteps(steps, values) {
     const traits = values?.traits || {};
@@ -435,6 +484,6 @@
 
   root.GddLogic = {
     activeSteps, changedElsewhere, filled, column, refChoices, refNow, isFilled, stale, incomplete, status, suggestions, migrate,
-    aiCards, applyEdits, followPicks, MAX_MEMO, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, wireTurnable, turnBoxes, fitBox, stackBox, frameFor, readingOrder, wireFrames,
+    aiCards, applyEdits, importEdits, followPicks, MAX_MEMO, AUTO_ROUNDS, autoNext, answerLines, doc, markdown, WIRE, wireSize, wirePortrait, wireTurnable, turnBoxes, fitBox, stackBox, frameFor, wireFrames,
   };
 })(globalThis);

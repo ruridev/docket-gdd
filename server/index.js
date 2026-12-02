@@ -80,7 +80,8 @@ function serveStatic(req, res, pathname) {
 }
 
 const projects = new Projects(path.join(DATA_DIR, 'projects'));
-const reviewer = createReviewer({ bin: process.env.DOCKET_GDD_CLAUDE || 'claude', timeoutMs: Number(process.env.DOCKET_GDD_REVIEW_TIMEOUT) || 180_000 });
+const reviewer = createReviewer({ bin: process.env.DOCKET_GDD_CLAUDE || 'claude', timeoutMs: Number(process.env.DOCKET_GDD_REVIEW_TIMEOUT) || 180_000,
+  importTimeoutMs: Number(process.env.DOCKET_GDD_IMPORT_TIMEOUT) || 600_000 });
 
 const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const allowedOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
@@ -100,6 +101,12 @@ async function handleApi(req, res, url) {
     if (!projects.get(rv[1])) return send(res, 404, { error: 'not_found' });
     const body = (await readBody(req)) || {};
     const r = rv[2] === 'review' ? await reviewer.review(body.cards, body.lang, body.ignored) : await reviewer.fix(body.cards, body.finding, body.lang);
+    return send(res, r.status, r.body);
+  }
+  // A new design read from a document (server/review.js importDoc); the page creates the project.
+  if (url.pathname === '/api/import' && req.method === 'POST') {
+    const body = (await readBody(req)) || {};
+    const r = await reviewer.importDoc(body.cards, body.source, body.lang);
     return send(res, r.status, r.body);
   }
   const r = await projects.route(req, url.pathname, () => readBody(req));

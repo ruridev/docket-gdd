@@ -296,7 +296,7 @@ test('wireframes are done when every listed screen has one with a box, and need 
   assert.deepEqual(stale(wires, gone), [{ field: 'frames', row: 1, col: 'screen', seen: 'Shop', now: '' }]);
 });
 
-test('wireframes go into the document as text per screen, in screen order, and as frames to draw', () => {
+test('wireframes go into the document as text per screen with each box\'s place and size, in screen order, and as frames to draw', () => {
   const { doc, markdown, aiCards } = globalThis.GddLogic;
   const steps = [{ title: 'Screens', cards: wireCards.map((c) => ({ ...c, title: c.id })) }];
   const values = {
@@ -306,13 +306,28 @@ test('wireframes go into the document as text per screen, in screen order, and a
       { screen: { i: 0, seen: 'Title' }, boxes: [box('button', 'Start', 2, 8), box('image', '', 0, 0, 32, 6)] },
     ] },
   };
-  const text = { L: (x) => x, tr: (k) => ({ wire_button: 'Button', wire_image: 'Picture', wire_list: 'List', wire_text: 'Text' }[k] ?? k) };
+  const T = {
+    wire_area: 'Area', wire_button: 'Button', wire_image: 'Picture', wire_list: 'List', wire_text: 'Text',
+    wireGrid: '{w} × {h} cells, 0,0 at top left, later boxes on top', wireBoxAt: '{where} · at {x},{y} · {w}×{h} cells',
+    wireLeft: 'left', wireRight: 'right', wireTop: 'top', wireBottom: 'bottom', wireCentre: 'centre', wireWhere: '{y} {x}', wireWhole: 'whole screen',
+  };
+  const tr = (k, p = {}) => (T[k] ?? k).replace(/\{(\w+)\}/g, (m, x) => (x in p ? p[x] : m));
+  const text = { L: (x) => x, tr };
   const d = doc(steps, { title: 'Mail cat', data: { values, memos: {} } }, text);
   const card = d.steps[0].cards[1];
-  assert.deepEqual(card.lines.map((l) => l.segs.map((s) => s.t).join('')), ['Title: Picture, Button Start', 'Shop: Text Shop, List Items']);
+  assert.deepEqual(card.lines.map((l) => [l.li, l.segs.map((s) => s.t).join('')]), [
+    [false, 'Title (32 × 18 cells, 0,0 at top left, later boxes on top)'],
+    [true, 'Button Start · left · at 2,8 · 4×2 cells'], // drawn first, so the picture covers it where they meet
+    [true, 'Picture · top · at 0,0 · 32×6 cells'],
+    [false, 'Shop (18 × 32 cells, 0,0 at top left, later boxes on top)'],
+    [true, 'List Items · top left · at 0,4 · 4×2 cells'],
+    [true, 'Text Shop · top left · at 0,0 · 4×2 cells'],
+  ]);
+  const whole = doc(steps, { title: 'T', data: { values: { screens: twoScreens, wires: { frames: [{ screen: { i: 0, seen: 'Title' }, boxes: [box('area', 'Room', 0, 0, 32, 18), box('text', 'Logo', 14, 8)] }] } }, memos: {} } }, text);
+  assert.deepEqual(whole.steps[0].cards[1].lines.slice(1).map((l) => l.segs.map((s) => s.t).join('')), ['Area Room · whole screen · at 0,0 · 32×18 cells', 'Text Logo · centre · at 14,8 · 4×2 cells']);
   assert.deepEqual(card.wires.map((w) => [w.name, w.portrait, w.boxes.length]), [['Title', false, 2], ['Shop', true, 2]]);
   assert.equal(d.steps[0].cards[0].wires, undefined);
-  assert.match(markdown(d, text), /- \*\*Title\*\*: Picture, Button Start/);
+  assert.match(markdown(d, text), /\*\*Title\*\* \(32 × 18 cells[^\n]*\n\n- Button Start · left · at 2,8 · 4×2 cells/);
 
   const seen = aiCards(steps, values, (x) => x)[1].fields[0];
   assert.equal(seen.pickFrom, 'screens.rows.name');
@@ -429,4 +444,57 @@ test('AI rows or list items past a field\'s limit are refused, not cut', () => {
   assert.deepEqual(r.values, values);
   const ok = applyEdits(steps, values, [{ card: 'screens', field: 'rows', value: JSON.stringify([{ name: 'Title' }, { name: 'Shop' }]) }]);
   assert.deepEqual(ok.values.screens.rows, [{ name: 'Title' }, { name: 'Shop' }]);
+});
+
+test('in the document, a labelled table starts with its label, so two tables in one card stay apart', () => {
+  const { answerLines } = globalThis.GddLogic;
+  const text = { L: (x) => (typeof x === 'string' ? x : x?.ko ?? ''), tr: (k) => k };
+  const people = { id: 'characters', type: 'rows', label: 'People', columns: [['name', 'Name'], ['role', 'Role']] };
+  const lines = answerLines(people, [{ name: 'Cat', role: 'Hero' }], {}, text);
+  assert.deepEqual(lines[0], { li: false, segs: [{ t: 'People', b: true }] });
+  assert.equal(lines.length, 2);
+  assert.deepEqual(answerLines(people, [], {}, text), []); // nothing written: no label either
+  const plain = answerLines({ ...people, label: undefined }, [{ name: 'Cat', role: 'Hero' }], {}, text);
+  assert.equal(plain.length, 1); // cards with one unlabelled table look as before
+});
+
+test('the auto review applies what it can, and stops when nothing important is left, only hand work is left, nothing applies, or the rounds run out', () => {
+  const { autoNext, AUTO_ROUNDS } = globalThis.GddLogic;
+  assert.equal(AUTO_ROUNDS, 5);
+  // After a review.
+  assert.equal(autoNext({ phase: 'reviewed', open: 0, fixable: 0 }), 'clean');
+  assert.equal(autoNext({ phase: 'reviewed', open: 2, fixable: 0 }), 'hand'); // wireframes only
+  assert.equal(autoNext({ phase: 'reviewed', open: 3, fixable: 2 }), 'apply');
+  // After applying.
+  assert.equal(autoNext({ phase: 'applied', applied: 0, round: 1 }), 'stuck');
+  assert.equal(autoNext({ phase: 'applied', applied: 2, round: 1 }), 'review');
+  assert.equal(autoNext({ phase: 'applied', applied: 2, round: AUTO_ROUNDS }), 'rounds');
+});
+
+test('a design read from a document fills cards from nothing, and drops cards its traits switch off', () => {
+  const { importEdits, aiCards } = globalThis.GddLogic;
+  const steps = [{ title: 'S', cards: [
+    { id: 'traits', title: 'Traits', fields: [{ id: 'combat', type: 'yesno' }, { id: 'story', type: 'yesno' }] },
+    { id: 'pitch', title: 'Pitch', fields: [{ id: 'text', type: 'text' }] },
+    { id: 'combat', title: 'Combat', when: 'combat', fields: [{ id: 'rule', type: 'text' }] },
+    { id: 'story', title: 'Story', when: 'story', fields: [{ id: 'rule', type: 'text' }] },
+  ] }];
+  const L = (x) => x;
+  assert.equal(aiCards(steps, {}, L)[2].shownWhen, 'traits.combat is true'); // the AI knows which cards a trait switches on
+  assert.equal(aiCards(steps, {}, L)[1].shownWhen, undefined);
+
+  const r = importEdits(steps, [
+    { card: 'traits', field: 'story', value: 'true' },
+    { card: 'pitch', field: 'text', value: '"A cat delivers mail"' },
+    { card: 'pitch', field: 'memo', value: 'Ending: not decided yet' },
+    { card: 'story', field: 'rule', value: '"Letters tell it"' },
+    { card: 'combat', field: 'rule', value: '"Bite the dog"' }, // combat was never said to be in the game
+    { card: 'combat', field: 'memo', value: 'Maybe later' },
+    { card: 'pitch', field: 'nope', value: '"x"' },
+  ]);
+  assert.deepEqual(r.values, { traits: { story: true }, pitch: { text: 'A cat delivers mail' }, story: { rule: 'Letters tell it' } });
+  assert.deepEqual(r.memos, { pitch: 'Ending: not decided yet' });
+  assert.deepEqual(r.filled, ['traits', 'pitch', 'story']);
+  assert.deepEqual(r.dropped, ['combat']);
+  assert.equal(r.rejected, 1);
 });

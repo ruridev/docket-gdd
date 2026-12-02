@@ -51,6 +51,31 @@ test('cards lists every card with its fields, picks and the trait that shows it'
   assert.equal(out.limits.memo, 4000);
 });
 
+test('every trait in step 1 turns on a card of its own, hidden while the answer is no', () => {
+  const { out } = gdd(['cards']);
+  const traits = out.cards.find((c) => c.id === 'traits').fields.map((f) => f.id);
+  for (const t of traits) assert.ok(out.cards.some((c) => c.when === t), `no card for ${t}`);
+});
+
+test('the screens step ends with controls: input devices, then each action with its input and, optionally, its screen', () => {
+  const { out } = gdd(['cards']);
+  const ids = out.cards.map((c) => c.id);
+  assert.equal(ids.indexOf('controls'), ids.indexOf('wires') + 1);
+  const controls = out.cards.find((c) => c.id === 'controls');
+  assert.deepEqual(controls.fields.map((f) => [f.id, f.type]), [['devices', 'multi'], ['rows', 'rows']]);
+  const screen = controls.fields[1].columns.find((c) => c.id === 'screen');
+  assert.equal(screen.pickFrom, 'screens.rows.name');
+  assert.equal(screen.optional, true);
+});
+
+test('the rail ends with a production step: art, sound, build order and risks', () => {
+  const { out } = gdd(['cards']);
+  const last = out.cards.slice(-4);
+  assert.deepEqual(last.map((c) => c.id), ['art', 'sound', 'milestones', 'risks']);
+  assert.ok(last.every((c) => c.step === last[0].step && !c.when));
+  assert.deepEqual(last[2].fields[0].columns.map((c) => c.id), ['name', 'includes', 'done']);
+});
+
 test('screens, flow and links have room for a whole game', () => {
   const { out } = gdd(['cards']);
   const max = (id) => out.cards.find((c) => c.id === id).fields[0].max;

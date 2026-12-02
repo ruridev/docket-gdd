@@ -218,6 +218,117 @@ window.RAIL = {
             },
           ],
         },
+        // The cards below appear only when their step 1 trait is answered yes, like the money card.
+        {
+          id: 'growth',
+          when: 'growth',
+          title: { ko: '성장' },
+          question: { ko: '무엇이 어떻게 강해지나요?' },
+          help: { ko: '1단계에서 성장이 "있음"이라 나타난 카드예요. 강해지는 것(캐릭터, 장비, 탈것, 능력…)마다 무엇으로 올리는지와 처음과 끝이 얼마나 다른지 적어요. 처음과 끝의 차이를 보면 성장이 너무 빠르거나 느린 곳이 보여요.' },
+          example: { ko: '자전거 속도 · 올리는 방법: 정비소에서 배달 수입으로 업그레이드 · 처음 → 끝: 걷기의 2배 → 5배' },
+          context: ['loop', 'pacing'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 12,
+              columns: [['what', { ko: '강해지는 것' }], ['how', { ko: '올리는 방법' }, { long: true }], ['range', { ko: '처음 → 끝' }]],
+            },
+          ],
+        },
+        {
+          id: 'combat',
+          when: 'combat',
+          title: { ko: '전투' },
+          question: { ko: '전투는 어떻게 진행되고, 무엇과 싸우나요?' },
+          help: { ko: '1단계에서 전투가 "있음"이라 나타난 카드예요. 전투 한 번이 어떻게 흘러가는지(누가 언제 움직이는지, 무엇으로 이기고 지는지) 적고, 적마다 특징과 플레이어가 대처하는 방법을 적어요. 대처법이 모두 같으면 전투가 단조로워져요.' },
+          example: { ko: '전투 규칙: 실시간으로 쫓아오는 개를 피하거나 간식으로 달랜다 · 떠돌이 개 · 특징: 가까이 가면 쫓아온다 · 대처법: 간식을 던지면 멈춘다' },
+          context: ['loop', 'systems'],
+          fields: [
+            { id: 'rule', type: 'text', long: true, required: true, label: { ko: '전투 규칙' }, placeholder: { ko: '전투 한 번이 어떻게 시작되고 끝나나요?' } },
+            {
+              id: 'enemies', type: 'rows', required: true, min: 1, max: 20, label: { ko: '적' },
+              columns: [['name', { ko: '적' }], ['trait', { ko: '특징' }, { long: true }], ['counter', { ko: '대처법' }, { long: true }]],
+            },
+          ],
+        },
+        {
+          id: 'quests',
+          when: 'quest',
+          title: { ko: '퀘스트' },
+          question: { ko: '어떤 퀘스트가 있고, 어디서 받아 무엇을 얻나요?' },
+          help: { ko: '1단계에서 퀘스트·의뢰가 "있음"이라 나타난 카드예요. 퀘스트 종류마다 받는 곳, 해내는 조건, 보상을 적어요. 보상이 콘텐츠 목록이나 돈의 흐름에 있는지 보면 줄 수 없는 보상이 보여요.' },
+          example: { ko: '급한 배달 · 받는 곳: 우체국 게시판 · 해내는 조건: 10분 안에 배달 · 보상: 배달 수입 2배' },
+          context: ['systems', 'items'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 20,
+              columns: [['kind', { ko: '퀘스트' }], ['from', { ko: '받는 곳' }], ['goal', { ko: '해내는 조건' }, { long: true }], ['reward', { ko: '보상' }]],
+            },
+          ],
+        },
+        {
+          id: 'story',
+          when: 'story',
+          title: { ko: '이야기' },
+          question: { ko: '누가 나오고, 이야기는 언제 어떻게 드러나나요?' },
+          help: { ko: '1단계에서 스토리가 "있음"이라 나타난 카드예요. 등장인물마다 역할과 다른 인물과의 관계를 적고, 이야기가 드러나는 순서를 적어요. 드러나는 때를 진행 흐름의 구간이나 플레이어의 행동(예: 새 구역에 처음 들어감)에 묶으면 플레이와 이야기가 따로 놀지 않아요.' },
+          example: { ko: '우체부 고양이 · 역할과 관계: 주인공, 사라진 우체국장을 찾는다 · 새 구역에 처음 들어갈 때 · 드러나는 이야기: 우체국장이 남긴 편지를 한 통씩 찾는다' },
+          context: ['pitch', 'goal', 'pacing'],
+          fields: [
+            {
+              id: 'characters', type: 'rows', required: true, min: 1, max: 12, label: { ko: '등장인물' },
+              columns: [['name', { ko: '인물' }], ['role', { ko: '역할과 관계' }, { long: true }]],
+            },
+            {
+              id: 'beats', type: 'rows', required: true, min: 1, max: 20, label: { ko: '이야기가 드러나는 순서' },
+              columns: [['when', { ko: '언제' }], ['what', { ko: '드러나는 이야기' }, { long: true }]],
+            },
+          ],
+        },
+        {
+          id: 'creation',
+          when: 'creation',
+          title: { ko: '창작과 공유' },
+          question: { ko: '플레이어는 무엇을 만들고, 무엇을 나누나요?' },
+          help: { ko: '1단계에서 창작·공유가 "있음"이라 나타난 카드예요. 만들 수 있는 것마다 바꿀 수 있는 부분을 적고, 공유하면 무엇이 넘어가고 다른 플레이어는 그것으로 무엇을 할 수 있는지 적어요. 공유받은 것을 자기 게임에서 쓸 수 있는지(진행에 영향이 있는지)도 정해 두세요.' },
+          example: { ko: '우편함 · 바꿀 수 있는 부분: 모양, 색, 스티커 · 공유하면: 다른 플레이어의 마을에 내 우편함이 보이고 편지를 넣어 볼 수 있다(진행에는 영향 없음)' },
+          context: ['systems', 'detail'],
+          fields: [
+            {
+              id: 'makes', type: 'rows', required: true, min: 1, max: 10, label: { ko: '만드는 것' },
+              columns: [['what', { ko: '만드는 것' }], ['parts', { ko: '바꿀 수 있는 부분' }, { long: true }]],
+            },
+            { id: 'share', type: 'text', long: true, required: true, label: { ko: '공유하면' }, placeholder: { ko: '무엇이 공유되고, 다른 플레이어는 무엇을 할 수 있나요?' } },
+          ],
+        },
+        {
+          id: 'achievements',
+          when: 'achievements',
+          title: { ko: '도전과제' },
+          question: { ko: '어떤 도전과제가 있고, 무엇을 해야 이루나요?' },
+          help: { ko: '1단계에서 도전과제가 "있음"이라 나타난 카드예요. 도전과제마다 이루는 조건을 적어요. 숨겨진 도전과제는 이름 앞에 (숨김)을 붙이고, 보상이 없으면 비워 둬요. 1단계의 핵심 재미와 이어지는 조건이면 도전과제가 플레이를 더 깊게 해요.' },
+          example: { ko: '골목 정복 · 이루는 조건: 모든 골목에 한 번 이상 배달 · 보상: (비움)' },
+          context: ['fun', 'systems'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 40,
+              columns: [['name', { ko: '이름' }], ['cond', { ko: '이루는 조건' }, { long: true }], ['reward', { ko: '보상 (없으면 비움)' }, { optional: true }]],
+            },
+          ],
+        },
+        {
+          id: 'multiplayer',
+          when: 'multiplayer',
+          title: { ko: '멀티플레이' },
+          question: { ko: '몇 명이 어떻게 함께 하나요?' },
+          help: { ko: '1단계에서 멀티플레이가 "있음"이라 나타난 카드예요. 몇 명이 어떤 방식(같은 화면, 온라인)으로 함께 하는지, 서로 돕는지 겨루는지, 무엇을 같이 쓰고 무엇을 각자 갖는지 적어요.' },
+          example: { ko: '인원과 방식: 2명, 같은 화면 · 관계: 협동 · 함께 하는 것과 나뉘는 것: 배달 구역은 같이 쓰고, 배달 수입은 각자 갖는다' },
+          context: ['loop', 'systems'],
+          fields: [
+            { id: 'players', type: 'text', required: true, label: { ko: '인원과 방식' }, placeholder: { ko: '예: 2–4명, 온라인' } },
+            { id: 'mode', type: 'one', required: true, label: { ko: '관계' }, options: [['coop', { ko: '협동' }], ['versus', { ko: '대전' }], ['both', { ko: '둘 다' }]] },
+            { id: 'together', type: 'text', long: true, required: true, label: { ko: '함께 하는 것과 나뉘는 것' }, placeholder: { ko: '무엇을 같이 하고, 무엇은 각자 갖나요?' } },
+          ],
+        },
       ],
     },
     {
@@ -269,6 +380,86 @@ window.RAIL = {
           context: ['screens'],
           fields: [
             { id: 'frames', type: 'wire', required: true, ref: { card: 'screens', field: 'rows', col: 'name' } },
+          ],
+        },
+        {
+          id: 'controls',
+          title: { ko: '조작' },
+          question: { ko: '플레이어는 무엇을 어떤 입력으로 하나요?' },
+          help: { ko: '먼저 1단계 플랫폼에 맞는 입력 장치를 고르고, 플레이어가 하는 동작마다 어떤 입력으로 하는지 적어요. 같은 입력이 화면마다 다른 일을 하면 화면을 골라 따로 적고, 어디서나 같으면 화면을 비워 둬요. 자주 하는 동작일수록 쉬운 입력에 두고, 한 동작에 누르는 단계가 많으면 줄일 수 있는지 살펴보세요.' },
+          example: { ko: '입력 장치: 마우스와 키보드 · 편지 집기 · 입력: 왼쪽 클릭 · 화면: 우체국 · 지도 열기 · 입력: M 키 · 화면: (비움, 어디서나)' },
+          context: ['audience', 'loop', 'screens'],
+          fields: [
+            { id: 'devices', type: 'multi', required: true, label: { ko: '입력 장치' }, options: [['mouse', { ko: '마우스와 키보드' }], ['pad', { ko: '게임패드' }], ['touch', { ko: '터치' }], ['other', { ko: '기타' }]] },
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 40, label: { ko: '동작' },
+              columns: [
+                ['action', { ko: '동작' }],
+                ['input', { ko: '입력' }],
+                ['screen', { ko: '화면 (어디서나면 비움)' }, { ref: { card: 'screens', field: 'rows', col: 'name' }, optional: true }],
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'production',
+      title: { ko: '제작 준비' },
+      cards: [
+        {
+          id: 'art',
+          title: { ko: '아트 방향' },
+          question: { ko: '게임은 어떻게 보이나요?' },
+          help: { ko: '그림체, 시점, 색과 분위기를 정해 두면 그림을 그리거나 에셋을 고를 때 기준이 생겨요. 말로 설명하기 어려우면 비슷한 게임이나 그림을 참고로 적어 보세요. 1단계 레퍼런스와 겹쳐도 괜찮아요.' },
+          example: { ko: '그림체: 손으로 그린 듯한 수채화 · 시점: 위에서 내려다보는 2D · 색과 분위기: 따뜻한 노을빛, 비 오는 날은 푸른빛 · 참고: 동화책 삽화, 오래된 우표 그림' },
+          context: ['pitch', 'refs'],
+          fields: [
+            { id: 'style', type: 'text', required: true, label: { ko: '그림체' }, placeholder: { ko: '예: 픽셀아트, 손그림, 로우폴리 3D' } },
+            { id: 'view', type: 'text', required: true, label: { ko: '시점' }, placeholder: { ko: '예: 1인칭, 위에서 내려다보는 2D, 옆에서 보는 2D' } },
+            { id: 'mood', type: 'text', long: true, required: true, label: { ko: '색과 분위기' }, placeholder: { ko: '어떤 색이 많고, 어떤 느낌이 드나요?' } },
+            { id: 'refs', type: 'list', max: 8, label: { ko: '참고 (선택)' }, placeholder: { ko: '비슷한 게임, 그림, 영화' } },
+          ],
+        },
+        {
+          id: 'sound',
+          title: { ko: '사운드 방향' },
+          question: { ko: '게임은 어떻게 들리나요?' },
+          help: { ko: '음악의 분위기와 효과음에서 가장 중요한 소리를 정해요. 플레이어가 소리로 알아야 하는 것(성공, 실패, 위험…)이 있으면 꼭 적어 두세요. 화면을 보지 않아도 무슨 일이 일어났는지 알 수 있게 돼요.' },
+          example: { ko: '음악: 느긋한 어쿠스틱 기타, 비 오는 날은 피아노 · 중요한 효과음: 편지가 우편함에 들어가는 소리(배달 성공) · 참고: 오래된 라디오 음악' },
+          context: ['pitch', 'loop'],
+          fields: [
+            { id: 'music', type: 'text', long: true, required: true, label: { ko: '음악' }, placeholder: { ko: '어떤 분위기의 음악이 흐르나요?' } },
+            { id: 'sfx', type: 'text', long: true, required: true, label: { ko: '중요한 효과음' }, placeholder: { ko: '플레이어가 소리로 알아야 하는 것' } },
+            { id: 'refs', type: 'list', max: 8, label: { ko: '참고 (선택)' }, placeholder: { ko: '비슷한 게임, 음악' } },
+          ],
+        },
+        {
+          id: 'milestones',
+          title: { ko: '만들 순서' },
+          question: { ko: '어떤 순서로 만들고, 단계마다 어디까지 되면 끝인가요?' },
+          help: { ko: '한 번에 다 만들려고 하면 끝나지 않아요. 첫 단계는 핵심 루프가 한 바퀴 도는 가장 작은 버전으로 잡고, 단계마다 포함하는 것과 "끝났다"고 볼 기준을 적어요. 기준은 직접 해 보고 확인할 수 있는 것이 좋아요. 2단계 시스템이 모두 어느 단계엔가 들어갔는지 살펴보세요.' },
+          example: { ko: '최소 버전 · 포함하는 것: 동네 한 구역, 걸어서 배달, 의뢰 3개 · 끝 기준: 의뢰를 받고 배달해서 보수를 받는 한 바퀴를 끝까지 할 수 있다' },
+          context: ['loop', 'systems', 'pacing'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 10,
+              columns: [['name', { ko: '단계' }], ['includes', { ko: '포함하는 것' }, { long: true }], ['done', { ko: '끝 기준' }, { long: true }]],
+            },
+          ],
+        },
+        {
+          id: 'risks',
+          title: { ko: '위험 요소' },
+          question: { ko: '무엇이 잘 안 될 수 있고, 그러면 어떻게 하나요?' },
+          help: { ko: '기술적으로 어려운 것, 재미가 아직 확인되지 않은 것, 만들 양이 너무 많은 것처럼 계획을 막을 수 있는 것을 적고, 그때 할 일을 적어요. 위험이 큰 것은 만들 순서의 앞쪽에서 먼저 확인하면 나중에 크게 고치는 일이 줄어요.' },
+          example: { ko: '비 오는 날 물웅덩이 표현이 어려울 수 있음 · 대비책: 최소 버전에서 먼저 만들어 보고, 안 되면 빗소리와 색만 바꾼다' },
+          context: ['milestones', 'systems'],
+          fields: [
+            {
+              id: 'rows', type: 'rows', required: true, min: 1, max: 12,
+              columns: [['risk', { ko: '위험' }, { long: true }], ['plan', { ko: '대비책' }, { long: true }]],
+            },
           ],
         },
       ],

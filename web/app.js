@@ -17,7 +17,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let modal = null; // { type: 'settings' | 'rename' | 'delete', ... }
 let projects = null; // [{ id, title, updatedAt }]
 let cur = null; // the open project: { id, title, data: { values: { card: { field: value } }, memos: { card: text } } }
-const ui = { card: '', reviewing: false, fixing: -1, batch: null, outdated: false }; // batch: { done, total } while applying all
+const ui = { card: '', reviewing: false, fixing: -1, batch: null, auto: null, outdated: false }; // batch: { done, total } while applying all
 const OPEN_KEY = 'docket-gdd-open';
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
@@ -295,7 +295,8 @@ const pendingCount = () => applicable().length;
 const findingOf = (n) => cur.data.review.findings.find((f) => f.n === n);
 const aiErr = (code) => (tr(`err_${code}`) === `err_${code}` ? tr('err_review_failed') : tr(`err_${code}`));
 
-async function runReview() {
+// keep: findings already applied (by the auto review) that stay listed, so each can still be undone.
+async function runReview({ quiet = false, keep = [] } = {}) {
   const cards = currentDoc().steps.flatMap((s) => s.cards.map((c) => {
     const card = cardById(c.id);
     return {
@@ -308,11 +309,13 @@ async function runReview() {
   const ignored = cur.data.review?.ignored || [];
   const r = await api(`/api/projects/${cur.id}/review`, { method: 'POST', body: { cards, lang, ignored } }).catch(() => ({ ok: false, data: {} }));
   ui.reviewing = false;
-  if (!r.ok) { renderPreview(); return toast(aiErr(r.data.error)); }
-  cur.data.review = { at: r.data.at, findings: r.data.findings.map((f, k) => ({ ...f, n: k })), ignored };
+  if (!r.ok) { renderPreview(); toast(aiErr(r.data.error)); return false; }
+  const findings = [...keep, ...r.data.findings].map((f, k) => ({ ...f, n: k }));
+  cur.data.review = { at: r.data.at, verdict: r.data.verdict || '', findings, ignored };
   scheduleSave();
   render();
-  toast(r.data.findings.length ? tr('aiDone', { n: r.data.findings.length }) : tr('aiNone'));
+  if (!quiet) toast(r.data.findings.length ? tr('aiDone', { n: r.data.findings.length }) : tr('aiNone'));
+  return true;
 }
 
 // A field's answer as lines of text, for showing what a fix changed.
@@ -367,21 +370,51 @@ async function applyFix(n, quiet = false) {
 
 // [Apply all]: every finding not yet applied, one after another, so each fix sees the ones before
 // it. Each keeps its own changes and Undo. Stops at the first error (the CLI missing, a timeout…).
-async function applyAll() {
+async function applyAll({ quiet = false } = {}) {
   const ns = applicable().map((f) => f.n);
   ui.batch = { done: 0, total: ns.length };
   let applied = 0;
+  let error = false;
   for (const n of ns) {
+    if (ui.auto?.stop) break; // the auto review's [Stop] also ends a batch between fixes
     renderPreview();
     const r = await applyFix(n, true);
-    if (r === 'error') break;
+    if (r === 'error') { error = true; break; }
     if (r === 'done') applied += 1;
     ui.batch.done += 1;
   }
   const skipped = ui.batch.done - applied;
   ui.batch = null;
   render();
-  toast(tr('applyAllDone', { n: applied, m: skipped }));
+  if (!quiet) toast(tr('applyAllDone', { n: applied, m: skipped }));
+  return { applied, error };
+}
+
+// [Auto review]: review, apply everything the AI can fix, and again, until nothing important is left
+// (logic.js autoNext decides each step, AUTO_ROUNDS at most). [Stop] ends it after the current AI run.
+async function autoReview() {
+  const G = window.GddLogic;
+  ui.auto = { round: 0, applied: 0, stop: false };
+  let end;
+  for (let round = 1; ; round += 1) {
+    ui.auto.round = round;
+    if (!(await runReview({ quiet: true, keep: (cur.data.review?.findings || []).filter((f) => f.applied) }))) { end = 'error'; break; }
+    if (ui.auto.stop) { end = 'stopped'; break; }
+    end = G.autoNext({ phase: 'reviewed', open: cur.data.review.findings.filter((f) => !f.applied).length, fixable: applicable().length });
+    if (end !== 'apply') break;
+    const r = await applyAll({ quiet: true });
+    ui.auto.applied += r.applied;
+    if (r.error) { end = 'error'; break; }
+    if (ui.auto.stop) { end = 'stopped'; break; }
+    end = G.autoNext({ phase: 'applied', applied: r.applied, round });
+    if (end !== 'review') break;
+  }
+  const { round, applied } = ui.auto;
+  const left = (cur.data.review?.findings || []).filter((f) => !f.applied).length;
+  if (end !== 'error' && cur.data.review) { cur.data.review.auto = { end, r: round, n: applied, left }; scheduleSave(); }
+  ui.auto = null;
+  render();
+  if (end !== 'error') toast(tr(`auto_${end}`, { r: round, n: applied, left })); // an error was already shown
 }
 
 // Puts the fields (and memos) back as they were before the fix. If they were edited since, asks first.
@@ -413,13 +446,51 @@ function dropFinding(n) {
   render();
 }
 
+// The last review's verdict (can the designer move on?) and how many open findings of each severity remain.
+function verdictHtml() {
+  const r = cur.data.review;
+  if (!r?.verdict) return '';
+  const open = (r.findings || []).filter((f) => !f.applied);
+  const n = (s) => open.filter((f) => (f.severity || 'major') === s).length;
+  const when = new Date(r.at).toLocaleString(lang);
+  return `<div class="notice ai ai-verdict${open.length ? '' : ' clean'}"><strong>${esc(tr(open.length ? 'aiVerdict' : 'aiClean', { t: when }))}</strong><span>${esc(r.verdict)}</span>
+    <span class="muted small">${esc(open.length ? tr('aiCounts', { b: n('block'), m: n('major') }) : tr('aiZero'))}</span>
+    ${r.auto ? `<span class="muted small">${esc(tr(`auto_${r.auto.end}`, r.auto))}</span>` : ''}</div>`;
+}
+
+// What the start from a document filled in, until the designer dismisses it or undoes it all.
+function importedHtml() {
+  const m = cur.data.imported;
+  if (!m) return '';
+  const all = window.RAIL.steps.flatMap((x) => x.cards);
+  const names = (ids) => ids.map((id) => L(all.find((c) => c.id === id)?.title)).filter(Boolean).join(', ');
+  return `<div class="notice ai ai-verdict"><strong>${esc(tr('importedTitle', { t: new Date(m.at).toLocaleString(lang) }))}</strong>${m.summary ? `<span>${esc(m.summary)}</span>` : ''}
+    <span class="muted small">${esc(tr('importFilled', { n: m.filled.length, cards: names(m.filled) }))}</span>
+    ${m.dropped.length ? `<span class="muted small">${esc(tr('importDropped', { cards: names(m.dropped) }))}</span>` : ''}
+    ${m.rejected ? `<span class="muted small">${esc(tr('importRejected', { n: m.rejected }))}</span>` : ''}
+    <div class="imp-acts"><button class="btn btn-sm" type="button" data-act="importOk">${esc(tr('ok'))}</button><button class="btn btn-sm" type="button" data-act="importUndo">${esc(tr('importUndo'))}</button></div></div>`;
+}
+
+// Empties the design again: everything the document filled in, and any edits made since.
+function undoImport() {
+  if (!window.confirm(tr('importUndoConfirm'))) return;
+  cur.data.values = {};
+  cur.data.memos = {};
+  delete cur.data.imported;
+  syncRail();
+  ui.card = CARDS[0].id;
+  scheduleSave();
+  render();
+}
+
 function aiHtml(c) {
   const list = aiFindings(c.id);
   if (!list.length) return '';
   return `<div class="notice ai" role="note"><strong>${esc(tr('aiTitle', { t: new Date(cur.data.review.at).toLocaleString(lang) }))}</strong>
     ${list.map((f) => {
-      const busy = ui.fixing >= 0 || ui.batch ? ' disabled' : '';
-      const head = `<span class="ai-kind">${esc(tr(`kind_${f.kind}`))}</span> ${esc(f.message)}`;
+      const busy = ui.fixing >= 0 || ui.batch || ui.auto ? ' disabled' : '';
+      const sev = f.severity || 'major'; // reviews saved before severities count as major
+      const head = `<span class="ai-sev sev-${esc(sev)}">${esc(tr(`sev_${sev}`))}</span> <span class="ai-kind">${esc(tr(`kind_${f.kind}`))}</span> ${esc(f.message)}`;
       if (f.applied) {
         return `<div class="ai-row applied"><div class="ai-text">${head}
           <div class="ai-done"><b>${esc(tr('fixApplied'))}</b>${f.applied.summary ? `: ${esc(f.applied.summary)}` : ''}</div>
@@ -487,7 +558,7 @@ function renderProjects() {
   const list = projects || [];
   $('#work').innerHTML = `<div class="projects">
     <h1 class="question">${esc(tr('myProjects'))}</h1>
-    <form class="new-row" data-form="create"><input class="in" id="newTitle" maxlength="100" placeholder="${esc(tr('newTitle'))}" aria-label="${esc(tr('newTitle'))}"><button class="btn btn-primary" type="submit">${esc(tr('create'))}</button></form>
+    <form class="new-row" data-form="create"><input class="in" id="newTitle" maxlength="100" placeholder="${esc(tr('newTitle'))}" aria-label="${esc(tr('newTitle'))}"><button class="btn btn-primary" type="submit">${esc(tr('create'))}</button><button class="btn" type="button" data-act="importOpen" title="${esc(tr('importHelp'))}">${esc(tr('importStart'))}</button></form>
     ${list.length ? `<div class="plist">${list.map((p) => `<div class="prow">
       <button class="prow-open" type="button" data-open="${esc(p.id)}"><span class="nm">${esc(p.title)}</span><span class="muted small">${esc(tr('updated', { t: new Date(p.updatedAt).toLocaleString(lang) }))}</span></button>
       <button class="btn btn-sm" type="button" data-rename="${esc(p.id)}">${esc(tr('rename'))}</button>
@@ -497,7 +568,7 @@ function renderProjects() {
 }
 
 // The design document so far, built from the rail (logic.js). Clicking a section opens its card.
-const docText = { L, tr: (k) => tr(k) };
+const docText = { L, tr: (k, p) => tr(k, p) };
 const currentDoc = () => window.GddLogic.doc(STEPS, cur, docText);
 
 function linesHtml(lines) {
@@ -524,11 +595,13 @@ function renderPreview() {
   const body = d.steps.map((s, i) => `<h2>${i + 1}. ${esc(s.title)}</h2>${s.cards.map((c) => `<section class="doc-sec${ui.card === c.id ? ' on' : ''}" data-card="${esc(c.id)}"><h3>${esc(c.title)}</h3>
     ${c.wires ? c.wires.map(window.GddWire.figure).join('') : c.lines.length ? linesHtml(c.lines) : `<p class="muted">${esc(tr('emptyCard'))}</p>`}${c.memo ? `<p class="doc-memo">${esc(c.memo)}</p>` : ''}</section>`).join('')}`).join('');
   $('#preview').innerHTML = `<div class="preview-head"><h2 class="pane-title">${esc(tr('preview'))}</h2>
-    <button class="btn btn-sm" type="button" data-act="aiReview" title="${esc(tr('aiReviewHelp'))}"${ui.reviewing || ui.batch ? ' disabled' : ''}>${esc(tr(ui.reviewing ? 'aiReviewing' : 'aiReview'))}</button>
-    ${ui.batch ? `<button class="btn btn-sm btn-primary" type="button" disabled>${esc(tr('applyingAll', { done: ui.batch.done, total: ui.batch.total }))}</button>`
+    <button class="btn btn-sm" type="button" data-act="aiReview" title="${esc(tr('aiReviewHelp'))}"${ui.reviewing || ui.batch || ui.auto ? ' disabled' : ''}>${esc(tr(ui.reviewing && !ui.auto ? 'aiReviewing' : 'aiReview'))}</button>
+    ${ui.auto ? `<button class="btn btn-sm btn-primary" type="button" disabled>${esc(tr('autoRunning', { r: ui.auto.round, max: window.GddLogic.AUTO_ROUNDS, n: ui.auto.applied, step: ui.batch ? tr('autoStepApply', { done: ui.batch.done + 1, total: ui.batch.total }) : tr('autoStepReview') }))}</button><button class="btn btn-sm" type="button" data-act="autoStop"${ui.auto.stop ? ' disabled' : ''}>${esc(tr(ui.auto.stop ? 'autoStopping' : 'autoStop'))}</button>`
+      : `<button class="btn btn-sm" type="button" data-act="autoReview" title="${esc(tr('autoReviewHelp', { max: window.GddLogic.AUTO_ROUNDS }))}"${ui.reviewing || ui.batch || ui.fixing >= 0 ? ' disabled' : ''}>${esc(tr('autoReview'))}</button>`}
+    ${ui.auto ? '' : ui.batch ? `<button class="btn btn-sm btn-primary" type="button" disabled>${esc(tr('applyingAll', { done: ui.batch.done, total: ui.batch.total }))}</button>`
       : pendingCount() ? `<button class="btn btn-sm btn-primary" type="button" data-act="applyAll" title="${esc(tr('applyAllHelp'))}"${ui.reviewing || ui.fixing >= 0 ? ' disabled' : ''}>${esc(tr('applyAll', { n: pendingCount() }))}</button>` : ''}
     <button class="btn btn-sm" type="button" data-act="exportMd" title="${esc(tr('exportMdHelp'))}">${dlIcon}Markdown</button>
-    <button class="btn btn-sm" type="button" data-act="print" title="${esc(tr('printHelp'))}">${printIcon}${esc(tr('print'))}</button></div>
+    <button class="btn btn-sm" type="button" data-act="print" title="${esc(tr('printHelp'))}">${printIcon}${esc(tr('print'))}</button>${importedHtml()}${verdictHtml()}</div>
     <article class="doc"><h1>${esc(d.title)}</h1>${body}</article>`;
 }
 
@@ -649,6 +722,72 @@ function renderDialog() {
   $(modal.type === 'rename' ? '#renameTitle' : '[data-act="confirmDel"]').focus();
 }
 
+// ---------- dialog: start from a document ----------
+// The designer pastes a document or picks a text file; the AI fills the cards it answers (server/review.js
+// importDoc), the page checks the edits (logic.js importEdits) and only then creates the project.
+const IMPORT_MAX = 150_000; // characters, as the server allows
+
+function renderImport() {
+  $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg import-dlg" role="dialog" aria-modal="true" aria-label="${esc(tr('importTitle'))}">
+    <div class="dlg-head"><h2>${esc(tr('importTitle'))}</h2><span class="grow"></span><button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>
+    <form class="dlg-body" data-form="import">
+      <p class="m0 muted">${esc(tr('importHelp'))}</p>
+      <label class="field">${esc(tr('newTitle'))}<input id="impTitle" maxlength="100" placeholder="${esc(tr('importTitleHint'))}"></label>
+      <label class="field">${esc(tr('importPaste'))}<textarea id="impSource" class="imp-source" maxlength="${IMPORT_MAX}"></textarea></label>
+      <div class="imp-file"><label class="btn btn-sm">${esc(tr('importFile'))}<input id="impFile" type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden></label><span class="muted small" id="impFileName"></span></div>
+      <p class="note err" id="dlgErr" role="alert"></p>
+      <div class="dlg-foot"><span class="muted small grow" id="impBusy"></span><button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button><button class="btn btn-primary" type="submit" id="impRun">${esc(tr('importRun'))}</button></div>
+    </form></section></div>`;
+  $('#impSource').focus();
+}
+
+// A picked file goes into the text box, so the designer sees what will be read. Text files only.
+async function readImportFile(file) {
+  $('#dlgErr').textContent = '';
+  if (!file) return;
+  const text = /\.pdf$/i.test(file.name) || file.type === 'application/pdf' ? '' : await file.text().catch(() => '');
+  if (!text || text.includes('\u0000')) { $('#dlgErr').textContent = tr('importNotText'); return; }
+  if (text.length > IMPORT_MAX) { $('#dlgErr').textContent = tr('importTooLong', { n: IMPORT_MAX.toLocaleString(lang) }); return; }
+  $('#impSource').value = text;
+  $('#impFileName').textContent = file.name;
+}
+
+async function runImport() {
+  const G = window.GddLogic;
+  const say = (text) => { $('#dlgErr').textContent = text; };
+  const title = $('#impTitle').value.trim();
+  const source = $('#impSource').value;
+  if (!source.trim()) return say(tr('importEmpty'));
+  // Every card, not only those the (empty) traits show: the document may switch traits on.
+  const steps = window.RAIL.steps;
+  const busy = (on) => {
+    for (const el of $('#modal').querySelectorAll('input, textarea, button[type="submit"]')) el.disabled = on;
+    $('#impRun').textContent = tr(on ? 'importBusy' : 'importRun');
+    $('#impBusy').textContent = on ? tr('importWait') : '';
+  };
+  say('');
+  busy(true);
+  const r = await api('/api/import', { method: 'POST', body: { cards: G.aiCards(steps, {}, L, {}), source, lang } }).catch(() => ({ ok: false, data: {} }));
+  if (modal?.type !== 'import') return undefined; // closed meanwhile: nothing is created
+  busy(false);
+  if (!r.ok) return say(r.data.error === 'timeout' ? tr('importTimeout') : aiErr(r.data.error));
+  const res = G.importEdits(steps, r.data.edits);
+  if (!res.filled.length) return say(tr('importNone'));
+  const made = await api('/api/projects', { method: 'POST', body: { title: title || r.data.title || tr('importUntitled') } }).catch(() => ({ ok: false }));
+  if (!made.ok) return say(tr('failed'));
+  closeModal();
+  await openProject(made.data.project.id);
+  if (!cur) return undefined;
+  cur.data.values = res.values;
+  cur.data.memos = res.memos;
+  cur.data.imported = { at: new Date().toISOString(), summary: r.data.summary || '', filled: res.filled, dropped: res.dropped, rejected: res.rejected };
+  syncRail();
+  ui.card = CARDS.find((c) => !cardDone(c))?.id || CARDS[0].id;
+  render();
+  saveNow();
+  return toast(tr('importDone', { n: res.filled.length }));
+}
+
 // ---------- settings ----------
 const PREVIEW = {
   light: { bg: '#f6f8fa', panel: '#ffffff', border: '#d0d7de', text: '#1f2328', muted: '#656d76', accent: '#0969da', bar: '#ffffff', barText: '#1f2328', font: 'inherit', sample: 'docket' },
@@ -719,6 +858,9 @@ document.addEventListener('click', async (e) => {
   if (d.del) { modal = { type: 'delete', id: d.del }; return renderDialog(); }
   switch (d.act) {
     case 'close': return closeModal();
+    case 'importOpen': modal = { type: 'import' }; return renderImport();
+    case 'importOk': delete cur.data.imported; scheduleSave(); return render();
+    case 'importUndo': return undoImport();
     case 'reload': return reloadProject();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
     case 'home': return closeProject();
@@ -734,6 +876,8 @@ document.addEventListener('click', async (e) => {
     }
     case 'exportMd': return exportMarkdown();
     case 'aiReview': return runReview();
+    case 'autoReview': return autoReview();
+    case 'autoStop': if (ui.auto) { ui.auto.stop = true; renderPreview(); } return undefined;
     case 'dropFinding': return dropFinding(Number(d.n));
     case 'applyFix': return applyFix(Number(d.n));
     case 'applyAll': return applyAll();
@@ -760,6 +904,7 @@ document.addEventListener('submit', async (e) => {
     if (!r.ok) return toast(tr('errTitle'));
     return openProject(r.data.project.id);
   }
+  if (form === 'import') return runImport();
   if (form === 'rename') {
     const r = await api(`/api/projects/${modal.id}`, { method: 'PUT', body: { title: $('#renameTitle').value } });
     if (!r.ok) { $('#dlgErr').textContent = tr('errTitle'); return; }
@@ -772,6 +917,9 @@ document.addEventListener('submit', async (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.matches('textarea.long') && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
   if (cur && e.target.closest('#work')) onInput(e.target);
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'impFile') readImportFile(e.target.files[0]);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && modal) closeModal();
